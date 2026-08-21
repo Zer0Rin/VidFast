@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>视频工作台</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="app">
+    <aside id="task-sidebar" aria-label="任务历史">
+      <div class="task-sidebar-header">
+        <div><span class="sidebar-kicker">本地记录</span><h1>任务</h1></div>
+        <button id="sidebar-close" class="icon-button sidebar-close" type="button" aria-label="关闭任务列表">×</button>
+      </div>
+      <p id="history-warning" class="history-warning" role="status" hidden></p>
+      <div id="task-list" class="task-list"></div>
+    </aside>
+    <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="关闭任务列表" hidden></button>
+
+    <div class="workspace">
+      <header id="app-header">
+        <button id="task-toggle" class="icon-button task-toggle" type="button"
+          aria-label="打开任务列表" aria-expanded="false" aria-controls="task-sidebar">☰</button>
+        <span class="workspace-title">视频工作台</span>
+        <button id="key-status" class="connection" type="button" aria-label="配置 API 连接">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span id="key-status-text">正在连接</span>
+        </button>
+      </header>
+
+      <section class="stage" aria-label="生成结果">
+        <div id="status-panel" class="empty-state" aria-live="polite">
+          <span class="empty-icon" aria-hidden="true">◇</span>
+          <h2>从一段描述开始</h2>
+          <p>上传素材后会得到固定编号，在提示词中用 <code>@图片 1</code> 这样的方式引用。</p>
+        </div>
+        <div id="media-reports" class="media-reports" aria-live="polite" hidden></div>
+        <video id="result-video" controls playsinline hidden></video>
+      </section>
+
+      <section id="composer" aria-label="视频生成输入区">
+      <div id="error-banner" class="error-banner" role="alert" hidden></div>
+      <div id="asset-strip" class="asset-strip" aria-label="素材引用轨道"></div>
+      <textarea id="prompt" rows="3" aria-label="视频提示词"
+        placeholder="描述你想生成的视频。点击素材编号可插入 @引用…"></textarea>
+
+      <div id="settings-panel" class="settings-panel" hidden>
+        <fieldset id="model-parameters" class="model-parameters" aria-label="模型参数"></fieldset>
+        <label class="save-field">保存名称<input id="save-name" type="text" value="video.mp4" maxlength="100"></label>
+      </div>
+
+      <div class="composer-toolbar">
+        <input id="asset-input" type="file" accept="image/*,video/*,audio/*" multiple hidden>
+        <button id="add-assets" class="round-button" type="button"
+          aria-label="添加图片、视频或音频" title="添加图片、视频或音频">+</button>
+        <select id="model-select" class="model-select" aria-label="选择模型"></select>
+        <button id="settings-toggle" class="text-button" type="button"
+          aria-expanded="false" aria-controls="settings-panel">参数</button>
+        <span class="toolbar-spacer"></span>
+        <span id="asset-count" class="asset-count">0 个素材</span>
+        <button id="send-button" class="send-button" type="button" aria-label="生成视频" title="生成视频"><span aria-hidden="true">↑</span></button>
+      </div>
+      <p class="drop-hint">可将图片、视频或音频拖到这里</p>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="confirm-dialog" class="modal">
+    <form method="dialog">
+      <button class="modal-close" value="cancel" aria-label="关闭">×</button>
+      <span class="modal-kicker">准备提交</span><h2>确认生成视频</h2>
+      <div id="confirm-summary" class="confirm-summary"></div>
+      <p id="cost-note" class="cost-note"></p>
+      <div class="modal-actions">
+        <button value="cancel" class="secondary-button">返回修改</button>
+        <button id="confirm-submit" value="default" class="primary-button">确认并生成</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="key-dialog" class="modal">
+    <form id="key-form">
+      <button id="key-close" class="modal-close" type="button" aria-label="关闭">×</button>
+      <span class="modal-kicker">仅保存在本机</span><h2>连接配置</h2>
+      <p>Base URL 保存在本机设置；Key 保存在 macOS 钥匙串，页面不会读取或显示已有 Key。</p>
+      <label class="key-field">API Base URL<input id="base-url-input" type="url" required spellcheck="false" placeholder="https://api.example.com/user-center/v1/model/video"></label>
+      <label class="key-field">API Key<input id="key-input" type="password" autocomplete="off" placeholder="留空则保留现有 Key"></label>
+      <div class="modal-actions"><button id="key-save" class="primary-button" type="submit">保存连接</button></div>
+      <section class="probe-panel" aria-labelledby="probe-heading">
+        <div class="probe-heading-row">
+          <div><span class="modal-kicker">可选的手动检测</span><h3 id="probe-heading">图片上传能力</h3></div>
+          <label class="probe-model-field">模型<select id="probe-model" aria-label="检测模型"></select></label>
+        </div>
+        <p id="probe-context" class="probe-context"></p>
+        <p id="probe-support" class="probe-support"></p>
+        <p id="probe-last-result" class="probe-last-result"></p>
+        <p id="probe-status" class="probe-status" role="status" aria-live="polite">尚未检测</p>
+        <ol id="probe-progress" class="probe-progress" aria-label="检测进度"></ol>
+        <p id="probe-cleanup-warning" class="probe-cleanup-warning" role="alert" hidden></p>
+        <div class="probe-actions">
+          <button id="probe-start" class="primary-button" type="button">检测上传能力</button>
+          <button id="probe-cancel" class="secondary-button" type="button" disabled>取消检测</button>
+          <button id="probe-reset" class="secondary-button" type="button">恢复注册表默认</button>
+        </div>
+      </section>
+    </form>
+  </dialog>
+
+  <noscript>此页面需要启用 JavaScript。</noscript>
+  <script src="/app.js" defer></script>
+</body>
+</html>
