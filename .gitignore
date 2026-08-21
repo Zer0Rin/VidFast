@@ -1,0 +1,24 @@
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+.venv/
+venv/
+
+# Local settings, task history, generated media and temporary files
+output/
+tasks.json
+settings.json
+capabilities.json
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+
+# Credentials and local environment overrides
+.env
+.env.*
+!.env.example
+*.key
+*.pem
