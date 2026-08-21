@@ -353,3 +353,7 @@ node --check webui/app.js
 ```
 
 测试通过 mock 拦截 HTTP 和 macOS 钥匙串，不发送真实请求、不保存真实 Key，也不消耗额度。
+
+## 许可证
+
+[MIT License](LICENSE)
