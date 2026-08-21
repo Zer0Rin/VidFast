@@ -357,3 +357,7 @@ node --check webui/app.js
 ## 许可证
 
 [MIT License](LICENSE)
+
+## 协作开发
+
+VidFast 由 [Zer0Rin](https://github.com/Zer0Rin) 发起和维护，并与 OpenAI Codex、DeepSeek 协作开发。
