@@ -57,8 +57,8 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
   });
   await expect(page.locator('.react-flow__node-asset')).toHaveCount(1);
 
-  await page.getByRole('button', { name: '＋ 提示词' }).click();
-  await page.getByRole('button', { name: '＋ 视频生成' }).click();
+  await page.getByLabel('新增节点').selectOption('prompt');
+  await page.getByLabel('新增节点').selectOption('video_generation');
   await page.locator('.react-flow__node-prompt').click();
   await page.getByRole('textbox', { name: '镜头描述' }).fill('蓝色纸片缓慢旋转，镜头固定');
 
@@ -108,7 +108,7 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
 
   await page.getByLabel('画布标题').fill('智能验收画布');
   await page.getByRole('button', { name: '新建智能画布' }).click();
-  await expect(page.locator('.flow-toolbar').getByText('智能验收画布')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '这次想完成什么？' })).toBeVisible();
   await page.getByRole('button', { name: '交给 Codex', exact: true }).click();
   await expect(page.getByRole('complementary', { name: '节点检查器' }).getByText(
     '待 Codex 处理', { exact: true })).toBeVisible();
@@ -116,8 +116,17 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
   await page.reload();
   await expect(page.getByRole('complementary', { name: '节点检查器' }).getByText(
     '待 Codex 处理', { exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: '创作要求' }).fill('整理三个雨夜纸船方案');
+  await expect(page.getByRole('status').filter({ hasText: '已保存' })).toBeVisible({ timeout: 5_000 });
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: '创作要求' })).toHaveValue('整理三个雨夜纸船方案');
+  await page.getByLabel('新增节点').selectOption('llm');
+  await page.getByLabel('新增节点').selectOption('image_generation');
+  await expect(page.locator('.react-flow__node-llm')).toHaveCount(1);
+  await expect(page.locator('.react-flow__node-image_generation')).toHaveCount(1);
+  await page.getByRole('button', { name: '自动布局' }).click();
   await page.getByRole('button', { name: /任务/ }).click();
-  await expect(page.getByText('Codex 生图')).toBeVisible();
+  await expect(page.locator('.task-drawer').getByText('Codex 生图')).toBeVisible();
   await expect(page.getByText('待 Codex 处理', { exact: true })).toHaveCount(2);
   await page.getByRole('button', { name: '关闭' }).click();
   await page.getByRole('complementary', { name: '项目' }).getByText(

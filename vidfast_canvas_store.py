@@ -22,13 +22,25 @@ CODEX_BINDING_STATUSES = {"unbound", "prompt_ready", "handed_off"}
 COMPOSER_MODES = {"codex_llm", "codex_image", "vidfast_video", "comfyui"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 MODEL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
-NODE_TYPES = {"asset", "prompt", "video_generation", "result"}
+NODE_TYPES = {
+    "asset", "prompt", "llm", "image_generation", "video_generation",
+    "comfyui", "group", "loop", "result",
+}
 NODE_DATA_FIELDS = {
     "asset": {"asset_id", "display_name", "kind"},
     "prompt": {"text"},
+    "llm": {
+        "prompt", "system_prompt", "model", "parameters", "run_id", "status",
+    },
+    "image_generation": {
+        "prompt", "model", "parameters", "run_id", "status",
+    },
     "video_generation": {
         "model_id", "parameters", "save_name", "run_id", "task_id", "status",
     },
+    "comfyui": {"workflow_id", "parameters", "run_id", "status"},
+    "group": {"label", "color"},
+    "loop": {"iterations", "label"},
     "result": {
         "run_id", "task_id", "media_url", "completed_at", "source",
         "output_kind", "text", "asset_ids", "summary", "status",
@@ -582,6 +594,19 @@ class CanvasStore:
                 if not isinstance(data["text"], str):
                     raise CanvasStoreError("invalid_canvas", "提示词必须是文本")
                 safe["text"] = sanitize_text(data["text"], 8192)
+        elif node_type in {"llm", "image_generation"}:
+            for key, maximum in (("prompt", 32768), ("system_prompt", 16384),
+                                 ("model", 128), ("status", 64)):
+                if key in data:
+                    if not isinstance(data[key], str):
+                        raise CanvasStoreError(
+                            "invalid_canvas", f"{node_type} {key} 必须是文本")
+                    safe[key] = sanitize_text(data[key], maximum)
+            if "parameters" in data:
+                safe["parameters"] = self._validate_parameter_map(
+                    data["parameters"], "生成参数")
+            if "run_id" in data:
+                safe["run_id"] = self._validate_id(data["run_id"], "运行 ID")
         elif node_type == "video_generation":
             if "model_id" in data:
                 model_id = data["model_id"]
@@ -590,26 +615,8 @@ class CanvasStore:
                     raise CanvasStoreError("invalid_canvas", "模型 ID 无效")
                 safe["model_id"] = model_id
             if "parameters" in data:
-                parameters = data["parameters"]
-                if not isinstance(parameters, dict):
-                    raise CanvasStoreError("invalid_canvas", "模型参数必须是对象")
-                safe_parameters = {}
-                for key, value in parameters.items():
-                    if (not isinstance(key, str) or ID_RE.fullmatch(key) is None or
-                            any(part in key.casefold()
-                                for part in _SENSITIVE_PARAMETER_PARTS)):
-                        raise CanvasStoreError(
-                            "invalid_canvas", "模型参数名包含不安全字段")
-                    if isinstance(value, str):
-                        safe_parameters[key] = sanitize_text(value, 1024)
-                    elif type(value) in {int, bool}:
-                        safe_parameters[key] = value
-                    elif isinstance(value, float) and math.isfinite(value):
-                        safe_parameters[key] = value
-                    else:
-                        raise CanvasStoreError(
-                            "invalid_canvas", "模型参数值类型不受支持")
-                safe["parameters"] = safe_parameters
+                safe["parameters"] = self._validate_parameter_map(
+                    data["parameters"], "模型参数")
             for key, maximum in (
                     ("save_name", 255), ("task_id", 256), ("status", 64)):
                 if key in data:
@@ -619,6 +626,35 @@ class CanvasStore:
                     safe[key] = sanitize_text(data[key], maximum)
             if "run_id" in data:
                 safe["run_id"] = self._validate_id(data["run_id"], "运行 ID")
+        elif node_type == "comfyui":
+            if "workflow_id" in data:
+                safe["workflow_id"] = self._validate_id(
+                    data["workflow_id"], "工作流 ID")
+            if "parameters" in data:
+                safe["parameters"] = self._validate_parameter_map(
+                    data["parameters"], "ComfyUI 参数")
+            if "run_id" in data:
+                safe["run_id"] = self._validate_id(data["run_id"], "运行 ID")
+            if "status" in data:
+                if not isinstance(data["status"], str):
+                    raise CanvasStoreError("invalid_canvas", "ComfyUI 状态必须是文本")
+                safe["status"] = sanitize_text(data["status"], 64)
+        elif node_type == "group":
+            for key, maximum in (("label", 120), ("color", 32)):
+                if key in data:
+                    if not isinstance(data[key], str):
+                        raise CanvasStoreError("invalid_canvas", f"分组 {key} 必须是文本")
+                    safe[key] = sanitize_text(data[key], maximum)
+        elif node_type == "loop":
+            if "iterations" in data:
+                iterations = data["iterations"]
+                if type(iterations) is not int or not 1 <= iterations <= 20:
+                    raise CanvasStoreError("invalid_canvas", "循环次数必须为 1–20")
+                safe["iterations"] = iterations
+            if "label" in data:
+                if not isinstance(data["label"], str):
+                    raise CanvasStoreError("invalid_canvas", "循环标签必须是文本")
+                safe["label"] = sanitize_text(data["label"], 120)
         else:
             for key in ("run_id",):
                 if key in data:
@@ -670,6 +706,27 @@ class CanvasStore:
         except (TypeError, ValueError, UnicodeError) as error:
             raise CanvasStoreError(
                 "invalid_canvas", "节点数据不是有效 JSON") from error
+
+    def _validate_parameter_map(self, parameters, label):
+        if not isinstance(parameters, dict) or len(parameters) > 100:
+            raise CanvasStoreError("invalid_canvas", f"{label}必须是对象")
+        safe = {}
+        for key, value in parameters.items():
+            if (not isinstance(key, str) or ID_RE.fullmatch(key) is None or
+                    any(part in key.casefold()
+                        for part in _SENSITIVE_PARAMETER_PARTS)):
+                raise CanvasStoreError(
+                    "invalid_canvas", f"{label}名包含不安全字段")
+            if isinstance(value, str):
+                safe[key] = sanitize_text(value, 4096)
+            elif type(value) in {int, bool}:
+                safe[key] = value
+            elif isinstance(value, float) and math.isfinite(value):
+                safe[key] = value
+            else:
+                raise CanvasStoreError(
+                    "invalid_canvas", f"{label}值类型不受支持")
+        return safe
 
     def list_canvases(self, project_id=None, deleted=False):
         with self._lock:
@@ -824,6 +881,9 @@ class CanvasStore:
                 copied = copy.deepcopy(node)
                 if copied["type"] == "video_generation":
                     for key in ("run_id", "task_id", "status"):
+                        copied["data"].pop(key, None)
+                elif copied["type"] in {"llm", "image_generation", "comfyui"}:
+                    for key in ("run_id", "status"):
                         copied["data"].pop(key, None)
                 nodes.append(copied)
                 kept_ids.add(copied["id"])

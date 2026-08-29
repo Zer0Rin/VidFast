@@ -333,6 +333,53 @@ class CanvasStoreTests(unittest.TestCase):
                     })
                 self.assertEqual(caught.exception.code, "invalid_canvas")
 
+    def test_schema_two_accepts_complete_node_set_and_rejects_unknown_fields(self):
+        canvas = self.store.create_canvas("default", "完整节点")
+        nodes = [
+            {"id": "llm1", "type": "llm", "position": {"x": 0, "y": 0},
+             "data": {"prompt": "整理镜头", "system_prompt": "简洁",
+                      "model": "codex", "parameters": {"temperature": 0.4}}},
+            {"id": "image1", "type": "image_generation",
+             "position": {"x": 200, "y": 0},
+             "data": {"prompt": "纸船", "model": "codex-image",
+                      "parameters": {"quality": "high"}}},
+            {"id": "comfy1", "type": "comfyui", "position": {"x": 400, "y": 0},
+             "data": {"workflow_id": "upscale", "parameters": {"scale": 2}}},
+            {"id": "group1", "type": "group", "position": {"x": 0, "y": 200},
+             "data": {"label": "第一幕", "color": "blue"}},
+            {"id": "loop1", "type": "loop", "position": {"x": 200, "y": 200},
+             "data": {"iterations": 3, "label": "三版"}},
+        ]
+        document = {
+            "title": canvas["title"], "nodes": nodes, "edges": [],
+            "viewport": canvas["viewport"],
+        }
+
+        saved = self.store.save_canvas(canvas["id"], 0, document)
+
+        self.assertEqual([node["type"] for node in saved["nodes"]], [
+            "llm", "image_generation", "comfyui", "group", "loop"])
+        bad = dict(document, nodes=[{
+            **nodes[0], "data": {**nodes[0]["data"], "api_key": "secret"},
+        }])
+        with self.assertRaises(CanvasStoreError):
+            self.store.save_canvas(canvas["id"], saved["revision"], bad)
+
+    def test_loop_iterations_are_bounded(self):
+        for iterations in (0, 21):
+            with self.subTest(iterations=iterations):
+                canvas = self.store.create_canvas("default", f"循环 {iterations}")
+                with self.assertRaises(CanvasStoreError):
+                    self.store.save_canvas(canvas["id"], 0, {
+                        "title": canvas["title"], "edges": [],
+                        "viewport": canvas["viewport"],
+                        "nodes": [{
+                            "id": "loop1", "type": "loop",
+                            "position": {"x": 0, "y": 0},
+                            "data": {"iterations": iterations},
+                        }],
+                    })
+
     def test_corrupt_canvas_is_backed_up_and_not_replaced(self):
         canvas = self.store.create_canvas("default", "C")
         path = self.root / "canvases" / f"{canvas['id']}.json"

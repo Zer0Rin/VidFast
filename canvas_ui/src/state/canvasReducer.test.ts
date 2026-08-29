@@ -90,4 +90,42 @@ describe('canvasReducer', () => {
     state = canvasReducer(state, { type: 'undo' });
     expect(state.present?.nodes[0]?.position).toEqual({ x: 0, y: 0 });
   });
+
+  it('duplicates a selection and remaps internal edges without paid state', () => {
+    let state = canvasReducer(initialCanvasState, { type: 'load', canvas: record() });
+    state = canvasReducer(state, {
+      type: 'duplicate-selection', ids: ['prompt1', 'gen1'],
+      keepIncoming: false, offset: { x: 32, y: 32 },
+    });
+    expect(state.present?.nodes).toHaveLength(5);
+    expect(new Set(state.present?.nodes.map((node) => node.id)).size).toBe(5);
+    const copies = state.present!.nodes.slice(3);
+    const copiedGeneration = copies.find((node) => node.type === 'video_generation');
+    expect(copiedGeneration?.data).toEqual({ model_id: 'seedance-2.0', parameters: {} });
+    const copiedIds = new Set(copies.map((node) => node.id));
+    expect(state.present?.edges.filter((edge) =>
+      copiedIds.has(edge.source) && copiedIds.has(edge.target))).toHaveLength(1);
+  });
+
+  it('duplicates incoming edges only when explicitly requested', () => {
+    let state = canvasReducer(initialCanvasState, { type: 'load', canvas: record() });
+    state = canvasReducer(state, {
+      type: 'duplicate-selection', ids: ['gen1'], keepIncoming: true,
+      offset: { x: 20, y: 20 },
+    });
+    const copied = state.present!.nodes.at(-1)!;
+    expect(state.present?.edges.some((edge) =>
+      edge.source === 'prompt1' && edge.target === copied.id)).toBe(true);
+  });
+
+  it('auto-layouts the graph into dependency columns and can undo it', () => {
+    let state = canvasReducer(initialCanvasState, { type: 'load', canvas: record() });
+    state = canvasReducer(state, { type: 'auto-layout' });
+    const positions = Object.fromEntries(state.present!.nodes.map(
+      (node) => [node.id, node.position.x]));
+    expect(positions.prompt1!).toBeLessThan(positions.gen1!);
+    expect(positions.gen1!).toBeLessThan(positions.result1!);
+    state = canvasReducer(state, { type: 'undo' });
+    expect(state.present?.nodes[0]?.position).toEqual({ x: 0, y: 0 });
+  });
 });

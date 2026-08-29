@@ -1,4 +1,6 @@
-export type NodeType = 'asset' | 'prompt' | 'video_generation' | 'result';
+export type NodeType =
+  | 'asset' | 'prompt' | 'llm' | 'image_generation' | 'video_generation'
+  | 'comfyui' | 'group' | 'loop' | 'result';
 export type AssetKind = 'image' | 'video' | 'audio';
 export type ParameterValue = string | number | boolean;
 export type CanvasKind = 'classic' | 'smart';
@@ -37,6 +39,40 @@ export interface VideoGenerationNodeData extends Record<string, unknown> {
   status?: string;
 }
 
+export interface LlmNodeData extends Record<string, unknown> {
+  prompt: string;
+  system_prompt?: string;
+  model?: string;
+  parameters: Record<string, ParameterValue>;
+  run_id?: string;
+  status?: string;
+}
+
+export interface ImageGenerationNodeData extends Record<string, unknown> {
+  prompt: string;
+  model?: string;
+  parameters: Record<string, ParameterValue>;
+  run_id?: string;
+  status?: string;
+}
+
+export interface ComfyUINodeData extends Record<string, unknown> {
+  workflow_id?: string;
+  parameters: Record<string, ParameterValue>;
+  run_id?: string;
+  status?: string;
+}
+
+export interface GroupNodeData extends Record<string, unknown> {
+  label?: string;
+  color?: string;
+}
+
+export interface LoopNodeData extends Record<string, unknown> {
+  iterations: number;
+  label?: string;
+}
+
 export interface ResultNodeData extends Record<string, unknown> {
   run_id: string;
   task_id?: string;
@@ -52,11 +88,20 @@ export interface ResultNodeData extends Record<string, unknown> {
 
 export type AssetNode = CanvasNodeBase<'asset', AssetNodeData>;
 export type PromptNode = CanvasNodeBase<'prompt', PromptNodeData>;
+export type LlmNode = CanvasNodeBase<'llm', LlmNodeData>;
+export type ImageGenerationNode = CanvasNodeBase<
+  'image_generation', ImageGenerationNodeData
+>;
 export type VideoGenerationNode = CanvasNodeBase<
   'video_generation', VideoGenerationNodeData
 >;
+export type ComfyUINode = CanvasNodeBase<'comfyui', ComfyUINodeData>;
+export type GroupNode = CanvasNodeBase<'group', GroupNodeData>;
+export type LoopNode = CanvasNodeBase<'loop', LoopNodeData>;
 export type ResultNode = CanvasNodeBase<'result', ResultNodeData>;
-export type CanvasNode = AssetNode | PromptNode | VideoGenerationNode | ResultNode;
+export type CanvasNode =
+  | AssetNode | PromptNode | LlmNode | ImageGenerationNode
+  | VideoGenerationNode | ComfyUINode | GroupNode | LoopNode | ResultNode;
 
 export interface CanvasEdge {
   id: string;

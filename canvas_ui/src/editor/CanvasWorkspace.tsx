@@ -5,6 +5,7 @@ import {
   Background,
   BackgroundVariant,
   Controls,
+  MiniMap,
   ReactFlow,
   ReactFlowProvider,
   useEdgesState,
@@ -15,7 +16,7 @@ import {
   type NodeChange,
   type NodeTypes,
 } from '@xyflow/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import '@xyflow/react/dist/style.css';
 
 import type {
@@ -23,11 +24,17 @@ import type {
   CanvasEdge,
   CanvasNode,
   CanvasRecord,
+  NodeType,
   Point,
 } from '../types';
 import { AssetImporter } from '../components/AssetImporter';
 import { AssetNode } from '../nodes/AssetNode';
 import { PromptNode } from '../nodes/PromptNode';
+import { LlmNode } from '../nodes/LlmNode';
+import { ImageGenerationNode } from '../nodes/ImageGenerationNode';
+import { ComfyUINode } from '../nodes/ComfyUINode';
+import { GroupNode } from '../nodes/GroupNode';
+import { LoopNode } from '../nodes/LoopNode';
 import { ResultNode } from '../nodes/ResultNode';
 import {
   GenerationRuntimeContext,
@@ -35,15 +42,23 @@ import {
 } from '../nodes/VideoGenerationNode';
 import { validateConnection } from './connectionRules';
 import type { ConnectionLike } from './connectionRules';
+import { CreateMenu } from './CreateMenu';
+import { WorkflowTransfer } from './WorkflowTransferPanel';
+import { exportWorkflow, type WorkflowFile } from './workflowTransfer';
 
 const nodeTypes = {
   asset: AssetNode,
   prompt: PromptNode,
+  llm: LlmNode,
+  image_generation: ImageGenerationNode,
   video_generation: VideoGenerationNode,
+  comfyui: ComfyUINode,
+  group: GroupNode,
+  loop: LoopNode,
   result: ResultNode,
 } as unknown as NodeTypes;
 
-interface CanvasWorkspaceProps {
+export interface CanvasWorkspaceProps {
   canvas: CanvasRecord;
   onChange: (
     canvas: CanvasRecord,
@@ -54,8 +69,10 @@ interface CanvasWorkspaceProps {
   onRedo: () => void;
   canUndo: boolean;
   canRedo: boolean;
-  onAddPrompt: (position: Point) => void;
-  onAddGeneration: (position: Point) => void;
+  onAddNode: (type: NodeType, position: Point) => void;
+  onDuplicateSelection: (ids: string[], keepIncoming: boolean) => void;
+  onAppendWorkflow: (document: CanvasRecord, offset: Point) => void;
+  onAutoLayout: () => void;
   onImportAsset: (projectId: string, file: File) => Promise<AssetRecord>;
   onRunGeneration: (nodeId: string) => void;
   runStatusByNode: Record<string, string>;
@@ -70,8 +87,10 @@ function Editor({
   onRedo,
   canUndo,
   canRedo,
-  onAddPrompt,
-  onAddGeneration,
+  onAddNode,
+  onDuplicateSelection,
+  onAppendWorkflow,
+  onAutoLayout,
   onImportAsset,
   onRunGeneration,
   runStatusByNode,
@@ -80,7 +99,9 @@ function Editor({
   const [nodes, setNodes] = useNodesState<CanvasNode>(canvas.nodes);
   const [edges, setEdges] = useEdgesState<CanvasEdge>(canvas.edges);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const dragBase = useRef<CanvasRecord | null>(null);
+  const clipboard = useRef<WorkflowFile | null>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const previousNodeCount = useRef(canvas.nodes.length);
   const { fitView, screenToFlowPosition, setCenter } = useReactFlow<CanvasNode, CanvasEdge>();
@@ -197,15 +218,48 @@ function Editor({
     };
   }
 
+  function keyboard(event: KeyboardEvent<HTMLDivElement>) {
+    const command = event.metaKey || event.ctrlKey;
+    if (command && event.key.toLowerCase() === 'c' && selectedIds.length) {
+      clipboard.current = exportWorkflow(canvas, selectedIds);
+      event.preventDefault();
+    } else if (command && event.key.toLowerCase() === 'v' && clipboard.current) {
+      onAppendWorkflow({
+        ...canvas,
+        nodes: clipboard.current.nodes,
+        edges: clipboard.current.edges,
+      }, { x: 36, y: 36 });
+      event.preventDefault();
+    } else if (event.altKey && event.key.toLowerCase() === 'd' && selectedIds.length) {
+      onDuplicateSelection(selectedIds, event.shiftKey);
+      event.preventDefault();
+    }
+  }
+
   return (
-    <div className="flow-workspace" ref={workspaceRef}>
+    <div className="flow-workspace" ref={workspaceRef} tabIndex={0} onKeyDown={keyboard}>
       <div className="flow-toolbar">
         <span>{canvas.title}</span>
         <div>
-          <button type="button" onClick={() => onAddPrompt(nextNodePosition('left'))}>＋ 提示词</button>
-          <button type="button" onClick={() => onAddGeneration(nextNodePosition('right'))}>＋ 视频生成</button>
+          <CreateMenu onCreate={(type) => onAddNode(
+            type, nextNodePosition(type === 'prompt' || type === 'group' ? 'left' : 'right'))} />
+          <button type="button" onClick={() => void fitView({ padding: 0.18, duration: 220 })}>适配视图</button>
+          <button type="button" disabled={!selectedIds.length}
+            onClick={() => onDuplicateSelection(selectedIds, false)}>复制选择</button>
+          <button type="button" disabled={!selectedIds.length}
+            onClick={() => onDuplicateSelection(selectedIds, true)}>复制并保留输入</button>
+          <button type="button" onClick={() => {
+            onAutoLayout();
+            window.requestAnimationFrame(() => void fitView({ padding: 0.18, duration: 220 }));
+          }}>自动布局</button>
           <button type="button" onClick={onUndo} disabled={!canUndo}>撤销</button>
           <button type="button" onClick={onRedo} disabled={!canRedo}>重做</button>
+          <WorkflowTransfer
+            canvas={canvas}
+            selectedIds={selectedIds}
+            onImport={(document) => onAppendWorkflow(
+              { ...canvas, ...document }, { x: 48, y: 48 })}
+          />
         </div>
       </div>
       {connectionError && <p className="connection-error" role="alert">{connectionError}</p>}
@@ -232,7 +286,15 @@ function Editor({
           onConnect={handleConnect}
           isValidConnection={(connection) => verdict(connection).ok}
           onNodeClick={(_event, node) => onSelectNode(node.id)}
+          onSelectionChange={({ nodes: selection }) => {
+            const next = selection.map((node) => node.id);
+            setSelectedIds((current) =>
+              current.length === next.length && current.every(
+                (id, index) => id === next[index]) ? current : next);
+          }}
           onPaneClick={() => onSelectNode(null)}
+          selectionOnDrag
+          multiSelectionKeyCode={["Meta", "Control"]}
           fitView
           minZoom={0.2}
           maxZoom={2}
@@ -240,6 +302,15 @@ function Editor({
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#9baab3" />
           <Controls showInteractive={false} position="bottom-left" />
+          <MiniMap
+            position="bottom-right"
+            pannable
+            zoomable
+            nodeColor={(node) => node.type === 'result' ? '#5b9277'
+              : node.type === 'video_generation' ? '#d69a3a'
+                : node.type === 'llm' || node.type === 'image_generation'
+                  ? '#3f6f88' : '#8798a3'}
+          />
         </ReactFlow>
       </GenerationRuntimeContext.Provider>
     </div>

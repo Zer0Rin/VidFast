@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  useEffect, useMemo, useReducer, useRef, useState, type ComponentType,
+} from 'react';
 
 import { CanvasApi, CanvasApiError } from './api';
 import { ConfirmRunDialog } from './components/ConfirmRunDialog';
@@ -9,7 +11,10 @@ import { ProjectBrowser } from './components/ProjectBrowser';
 import { ProjectHome } from './components/ProjectHome';
 import { RecycleBin } from './components/RecycleBin';
 import { TaskDrawer } from './components/TaskDrawer';
-import { CanvasWorkspace } from './editor/CanvasWorkspace';
+import {
+  CanvasWorkspace, type CanvasWorkspaceProps,
+} from './editor/CanvasWorkspace';
+import { SmartCanvas } from './editor/SmartCanvas';
 import { createAutosaver, type Autosaver } from './state/autosave';
 import { canvasReducer, initialCanvasState } from './state/canvasReducer';
 import {
@@ -28,6 +33,7 @@ import type {
   Project,
   PublicJob,
   Point,
+  NodeType,
 } from './types';
 
 function documentOf(canvas: CanvasRecord): CanvasDocument {
@@ -760,35 +766,31 @@ export function App() {
     }
   }
 
-  function addPrompt(position: Point) {
-    if (!canvasState.present) return;
-    dispatch({
-      type: 'add-node',
-      node: {
-        id: `prompt-${crypto.randomUUID()}`,
-        type: 'prompt',
-        position,
-        data: { text: '' },
-      },
-    });
-  }
-
-  function addGeneration(position: Point) {
+  function addNode(type: NodeType, position: Point) {
     if (!canvasState.present) return;
     const model = bootstrap?.models[0];
-    if (!model) return;
+    if (type === 'video_generation' && !model) return;
+    const data = type === 'prompt' ? { text: '' }
+      : type === 'llm' ? { prompt: '', parameters: {} }
+        : type === 'image_generation' ? { prompt: '', parameters: {} }
+          : type === 'video_generation' ? {
+            model_id: model!.id,
+            parameters: Object.fromEntries(
+              model!.parameters.map((parameter) => [parameter.name, parameter.default])),
+          }
+            : type === 'comfyui' ? { parameters: {} }
+              : type === 'group' ? { label: '新分组', color: 'blue' }
+                : type === 'loop' ? { iterations: 2, label: '有限循环' }
+                  : null;
+    if (data === null || type === 'asset' || type === 'result') return;
     dispatch({
       type: 'add-node',
       node: {
-        id: `generation-${crypto.randomUUID()}`,
-        type: 'video_generation',
+        id: `${type}-${crypto.randomUUID()}`,
+        type,
         position,
-        data: {
-          model_id: model.id,
-          parameters: Object.fromEntries(
-            model.parameters.map((parameter) => [parameter.name, parameter.default])),
-        },
-      },
+        data,
+      } as never,
     });
   }
 
@@ -875,8 +877,14 @@ export function App() {
           {location.page === 'canvas' ? <>
           <section className="canvas-stage" aria-label="节点画布">
             {canvasState.present ? (
-              <CanvasWorkspace
+              (() => {
+                const Workspace = (canvasState.present.kind === 'smart'
+                  ? SmartCanvas
+                  : CanvasWorkspace) as ComponentType<
+                    CanvasWorkspaceProps & { assets?: AssetRecord[] }>;
+                return <Workspace
                 canvas={canvasState.present}
+                assets={bootstrap?.assets ?? []}
                 onChange={(canvas, options) => {
                   latestDraftRef.current = canvas;
                   dispatch({ type: 'replace-graph', canvas, ...options });
@@ -889,8 +897,15 @@ export function App() {
                 onRedo={() => dispatch({ type: 'redo' })}
                 canUndo={canvasState.past.length > 0}
                 canRedo={canvasState.future.length > 0}
-                onAddPrompt={addPrompt}
-                onAddGeneration={addGeneration}
+                onAddNode={addNode}
+                onDuplicateSelection={(ids, keepIncoming) => dispatch({
+                  type: 'duplicate-selection', ids, keepIncoming,
+                  offset: { x: 32, y: 32 },
+                })}
+                onAppendWorkflow={(document, offset) => dispatch({
+                  type: 'append-workflow', document, offset,
+                })}
+                onAutoLayout={() => dispatch({ type: 'auto-layout' })}
                 onImportAsset={async (projectId, file) => {
                   const api = apiRef.current;
                   if (!api) throw new Error('画布服务尚未就绪');
@@ -905,7 +920,8 @@ export function App() {
                 onRunGeneration={(nodeId) => void startRun(nodeId)}
                 runStatusByNode={runStatusByNode}
                 focusNodeId={focusNodeId}
-              />
+              />;
+              })()
             ) : (
               <div className="canvas-surface">
                 <div className="canvas-message empty">

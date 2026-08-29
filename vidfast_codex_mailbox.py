@@ -173,6 +173,35 @@ class CodexMailbox:
                 "id", "kind", "display_name", "sha256", "size", "mime_type")})
         return result
 
+    @staticmethod
+    def _dependency_order(nodes, edges):
+        """Return a stable topological order for one frozen subgraph."""
+        by_id = {node["id"]: node for node in nodes}
+        order_index = {node["id"]: index for index, node in enumerate(nodes)}
+        incoming = {node_id: 0 for node_id in by_id}
+        outgoing = {node_id: [] for node_id in by_id}
+        for edge in edges:
+            if edge["source"] in by_id and edge["target"] in by_id:
+                outgoing[edge["source"]].append(edge["target"])
+                incoming[edge["target"]] += 1
+        ready = sorted(
+            (node_id for node_id, count in incoming.items() if count == 0),
+            key=order_index.get,
+        )
+        result = []
+        while ready:
+            node_id = ready.pop(0)
+            result.append(copy.deepcopy(by_id[node_id]))
+            for target in sorted(outgoing[node_id], key=order_index.get):
+                incoming[target] -= 1
+                if incoming[target] == 0:
+                    ready.append(target)
+                    ready.sort(key=order_index.get)
+        if len(result) != len(nodes):
+            raise CodexMailboxError(
+                "workflow_cycle", "待办节点包含循环依赖，请先修正连线", 409)
+        return result
+
     def _write_context(self, canvas_root, request):
         snapshot = request["snapshot"]
         lines = [
@@ -227,6 +256,8 @@ class CodexMailbox:
             selected_set = set(safe_ids)
             edges = [copy.deepcopy(edge) for edge in canvas["edges"]
                      if edge["source"] in selected_set and edge["target"] in selected_set]
+            selected = self._dependency_order(selected, edges)
+            ordered_ids = [node["id"] for node in selected]
             snapshot = {
                 "id": canvas["id"],
                 "project_id": canvas["project_id"],
@@ -245,8 +276,8 @@ class CodexMailbox:
                 "canvas_id": canvas_id,
                 "project_id": canvas["project_id"],
                 "run_id": run_id,
-                "node_id": safe_ids[-1] if safe_ids else None,
-                "node_ids": safe_ids,
+                "node_id": ordered_ids[-1] if ordered_ids else None,
+                "node_ids": ordered_ids,
                 "mode": mode,
                 "status": "waiting_codex",
                 "canvas_revision": canvas["revision"],

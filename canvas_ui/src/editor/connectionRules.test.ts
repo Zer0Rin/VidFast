@@ -12,6 +12,12 @@ const nodes: CanvasNode[] = [
     data: { run_id: 'r0', task_id: 'j0', media_url: '/media/j0', completed_at: 1 } },
   { id: 'gen1', type: 'video_generation', position: { x: 300, y: 0 },
     data: { model_id: 'seedance-2.0', parameters: {} } },
+  { id: 'llm1', type: 'llm', position: { x: 300, y: 100 },
+    data: { prompt: '', parameters: {} } },
+  { id: 'imagegen1', type: 'image_generation', position: { x: 500, y: 100 },
+    data: { prompt: '', parameters: {} } },
+  { id: 'loop1', type: 'loop', position: { x: 700, y: 100 },
+    data: { iterations: 2 } },
 ];
 
 const promptToPromptHandle = {
@@ -52,5 +58,28 @@ describe('validateConnection', () => {
     };
     expect(validateConnection(secondPrompt, nodes, [firstPromptEdge]).ok).toBe(false);
     expect(validateConnection(resultToGeneration, nodes, []).ok).toBe(false);
+  });
+
+  it('supports text-to-LLM-to-image flow and rejects cycles', () => {
+    expect(validateConnection({
+      source: 'prompt1', target: 'llm1', sourceHandle: 'output',
+      targetHandle: 'prompt',
+    }, nodes, [])).toEqual({ ok: true });
+    expect(validateConnection({
+      source: 'llm1', target: 'imagegen1', sourceHandle: 'text',
+      targetHandle: 'prompt',
+    }, nodes, [])).toEqual({ ok: true });
+    const existing: CanvasEdge[] = [
+      { id: 'a', source: 'loop1', target: 'llm1',
+        sourceHandle: 'output', targetHandle: 'prompt' },
+      { id: 'b', source: 'llm1', target: 'imagegen1',
+        sourceHandle: 'text', targetHandle: 'prompt' },
+      { id: 'c', source: 'imagegen1', target: 'loop1',
+        sourceHandle: 'image', targetHandle: 'input' },
+    ];
+    expect(validateConnection({
+      source: 'llm1', target: 'loop1', sourceHandle: 'text',
+      targetHandle: 'input',
+    }, nodes, existing).ok).toBe(false);
   });
 });

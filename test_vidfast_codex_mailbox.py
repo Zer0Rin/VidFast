@@ -97,6 +97,50 @@ class CodexMailboxTests(unittest.TestCase):
         self.assertEqual(
             reopened.get_request(self.canvas["id"], "run-1"), request)
 
+    def test_request_snapshot_is_dependency_ordered_and_rejects_cycles(self):
+        latest = self.canvases.get_canvas(self.canvas["id"])
+        nodes = [
+            {"id": "image-1", "type": "image_generation",
+             "position": {"x": 400, "y": 0},
+             "data": {"prompt": "", "parameters": {}}},
+            {"id": "prompt-1", "type": "prompt",
+             "position": {"x": 0, "y": 0}, "data": {"text": "纸船"}},
+            {"id": "llm-1", "type": "llm", "position": {"x": 200, "y": 0},
+             "data": {"prompt": "", "parameters": {}}},
+        ]
+        latest = self.canvases.save_canvas(latest["id"], latest["revision"], {
+            "title": latest["title"], "nodes": nodes,
+            "edges": [
+                {"id": "e1", "source": "prompt-1", "target": "llm-1"},
+                {"id": "e2", "source": "llm-1", "target": "image-1"},
+            ],
+            "viewport": latest["viewport"],
+        })
+
+        request = self.mailbox.create_request(
+            latest["id"], ["image-1", "llm-1", "prompt-1"],
+            "workflow", latest["revision"])
+
+        self.assertEqual(
+            [node["id"] for node in request["snapshot"]["nodes"]],
+            ["prompt-1", "llm-1", "image-1"],
+        )
+
+        cyclic = self.canvases.get_canvas(latest["id"])
+        cyclic = self.canvases.save_canvas(cyclic["id"], cyclic["revision"], {
+            "title": cyclic["title"], "nodes": nodes,
+            "edges": [
+                {"id": "e1", "source": "prompt-1", "target": "llm-1"},
+                {"id": "e2", "source": "llm-1", "target": "image-1"},
+                {"id": "e3", "source": "image-1", "target": "prompt-1"},
+            ], "viewport": cyclic["viewport"],
+        })
+        with self.assertRaises(CodexMailboxError) as caught:
+            self.mailbox.create_request(
+                cyclic["id"], ["prompt-1", "llm-1", "image-1"],
+                "workflow", cyclic["revision"])
+        self.assertEqual(caught.exception.code, "workflow_cycle")
+
     def test_claim_fail_cancel_are_durable_closed_transitions(self):
         request = self._request()
         claimed = self.mailbox.claim_request(

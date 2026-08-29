@@ -126,9 +126,12 @@ export function NodeInspector({
   onCopy,
   onDelete,
 }: NodeInspectorProps) {
-  const label = node.type === 'video_generation'
-    ? '视频生成'
-    : node.type === 'prompt' ? '提示词' : node.type === 'asset' ? '素材' : '结果';
+  const labels = {
+    asset: '素材', prompt: '提示词', llm: 'LLM',
+    image_generation: '生图', video_generation: '视频生成',
+    comfyui: 'ComfyUI', group: '分组', loop: '循环', result: '结果',
+  } as const;
+  const label = labels[node.type];
   const update = (data: Record<string, unknown>) => onUpdateNodeData(node.id, data);
   return (
     <div className="node-summary">
@@ -146,9 +149,78 @@ export function NodeInspector({
       {node.type === 'video_generation' && (
         <GenerationFields node={node} models={models} update={update} />
       )}
+      {(node.type === 'llm' || node.type === 'image_generation') && (
+        <>
+          <label>节点提示
+            <textarea
+              value={node.data.prompt}
+              onChange={(event) => update({ prompt: event.target.value })}
+              rows={7}
+            />
+          </label>
+          <label>模型偏好
+            <input
+              value={node.data.model ?? ''}
+              placeholder="留空，由 Codex 选择"
+              onChange={(event) => update({ model: event.target.value })}
+            />
+          </label>
+          {node.type === 'llm' && (
+            <label>系统要求
+              <textarea
+                value={node.data.system_prompt ?? ''}
+                onChange={(event) => update({ system_prompt: event.target.value })}
+                rows={4}
+              />
+            </label>
+          )}
+          <p>运行时只创建本地 Codex 待办；请使用上方“交给 Codex”。</p>
+        </>
+      )}
+      {node.type === 'comfyui' && (
+        <>
+          <label>本地工作流 ID
+            <input
+              value={node.data.workflow_id ?? ''}
+              placeholder="例如 upscale_portrait"
+              onChange={(event) => update({ workflow_id: event.target.value })}
+            />
+          </label>
+          <p>ComfyUI 只连接本机服务，运行前会显示工作流与参数摘要。</p>
+        </>
+      )}
+      {node.type === 'group' && (
+        <>
+          <label>分组名称
+            <input value={node.data.label ?? ''}
+              onChange={(event) => update({ label: event.target.value })} />
+          </label>
+          <label>颜色
+            <select value={node.data.color ?? 'blue'}
+              onChange={(event) => update({ color: event.target.value })}>
+              <option value="blue">蓝灰</option>
+              <option value="amber">琥珀</option>
+              <option value="green">绿色</option>
+            </select>
+          </label>
+        </>
+      )}
+      {node.type === 'loop' && (
+        <>
+          <label>循环名称
+            <input value={node.data.label ?? ''}
+              onChange={(event) => update({ label: event.target.value })} />
+          </label>
+          <label>最大次数
+            <input type="number" min={1} max={20} value={node.data.iterations}
+              onChange={(event) => update({ iterations: Number(event.target.value) })} />
+          </label>
+        </>
+      )}
       {node.type === 'asset' && <p>{node.data.display_name ?? node.data.asset_id}</p>}
       {node.type === 'result' && (
-        <p>运行 {node.data.run_id}<br />任务 {node.data.task_id}</p>
+        <p>运行 {node.data.run_id}<br />
+          {node.data.summary ?? (node.data.task_id ? `任务 ${node.data.task_id}` : '结果已入库')}</p>
       )}
       <div className="inspector-actions">
         {node.type !== 'result' && <button type="button" onClick={onCopy}>创建副本</button>}

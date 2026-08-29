@@ -155,9 +155,31 @@ button { cursor: pointer; }
   transform: translateX(-50%);
 }
 .flow-toolbar > span { max-width: 180px; overflow: hidden; font: 650 11px/1 "Avenir Next", sans-serif; text-overflow: ellipsis; white-space: nowrap; }
-.flow-toolbar > div { display: flex; gap: 4px; }
-.flow-toolbar button { min-height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: white; color: #52636e; font-size: 9px; }
+.flow-toolbar > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.flow-toolbar button { flex: 0 0 auto; min-height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: white; color: #52636e; font-size: 9px; white-space: nowrap; }
 .flow-toolbar button:nth-child(2) { border-color: #dec18d; color: #825c1e; }
+.create-menu select { min-height: 28px; padding: 0 8px; border: 1px solid var(--blue); border-radius: 6px; background: white; color: var(--blue); font-size: 9px; }
+.workflow-transfer { position: relative; display: flex; gap: 4px; }
+.workflow-transfer > input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.workflow-transfer > p { position: absolute; top: calc(100% + 8px); right: 0; width: 210px; margin: 0; padding: 7px; border: 1px solid #dfb9b9; border-radius: 6px; background: #fff7f7; color: #9a4141; font-size: 8px; }
+.smart-canvas-layout { width: 100%; height: 100%; min-height: 0; display: grid; grid-template-columns: 310px minmax(0, 1fr); }
+.smart-canvas-layout .flow-toolbar { right: 12px; left: 12px; max-width: none; align-items: flex-start; transform: none; }
+.smart-canvas-layout .flow-toolbar > span { display: none; }
+.smart-composer { min-height: 0; overflow-y: auto; padding: 24px 20px; border-right: 1px solid var(--line); background: #f7f9fa; }
+.smart-composer header > span { color: var(--blue); font: 700 8px/1 "SFMono-Regular", monospace; letter-spacing: .12em; }
+.smart-composer h2 { margin: 8px 0 7px; font: 650 19px/1.25 "Avenir Next", sans-serif; }
+.smart-composer header p { margin: 0 0 20px; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.smart-composer > label { display: grid; gap: 6px; margin-top: 13px; color: var(--muted); font-size: 9px; }
+.smart-composer select, .smart-composer textarea { width: 100%; border: 1px solid var(--line); border-radius: 8px; background: white; color: var(--ink); }
+.smart-composer select { min-height: 36px; padding: 0 9px; }
+.smart-composer textarea { min-height: 150px; resize: vertical; padding: 10px; font-size: 11px; line-height: 1.55; }
+.smart-composer > small { display: block; margin-top: 6px; color: var(--blue); font-size: 8px; line-height: 1.45; }
+.smart-composer fieldset { margin: 20px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.smart-composer legend { padding: 0 5px; color: var(--muted); font-size: 8px; }
+.smart-composer fieldset > label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 6px 0; font-size: 9px; }
+.smart-composer fieldset input { accent-color: var(--blue); }
+.smart-composer fieldset small, .smart-composer fieldset p { color: var(--muted); font-size: 8px; }
+.smart-composer footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 8px; line-height: 1.55; }
 .flow-toolbar button:disabled { cursor: default; opacity: .4; }
 .connection-error { position: absolute; z-index: 9; top: 61px; left: 50%; margin: 0; padding: 7px 10px; border: 1px solid #dfb9b9; border-radius: 7px; background: #fff7f7; color: #9a4141; font-size: 10px; transform: translateX(-50%); }
 .flow-workspace .react-flow { background: #e9eef1; }
@@ -172,12 +194,21 @@ button { cursor: pointer; }
 .node-splice.prompt { background: repeating-linear-gradient(180deg, #758897 0 9px, transparent 9px 13px); }
 .node-splice.generation { background: repeating-linear-gradient(180deg, var(--amber) 0 9px, transparent 9px 13px); }
 .node-splice.result { background: repeating-linear-gradient(180deg, var(--green) 0 9px, transparent 9px 13px); }
+.node-splice.llm { background: repeating-linear-gradient(180deg, #557d94 0 9px, transparent 9px 13px); }
+.node-splice.image-generation { background: repeating-linear-gradient(180deg, #7a6794 0 9px, transparent 9px 13px); }
+.node-splice.comfy { background: repeating-linear-gradient(180deg, #486f64 0 9px, transparent 9px 13px); }
+.node-splice.loop { background: repeating-linear-gradient(180deg, #b37c33 0 9px, transparent 9px 13px); }
 .node-splice.video { background: repeating-linear-gradient(180deg, #70658c 0 9px, transparent 9px 13px); }
 .node-splice.audio { background: repeating-linear-gradient(180deg, #9a6a56 0 9px, transparent 9px 13px); }
 .node-kind { display: block; margin-bottom: 8px; color: var(--muted); font: 700 8px/1 "SFMono-Regular", monospace; letter-spacing: .1em; }
 .flow-node strong { display: block; overflow: hidden; font: 650 13px/1.3 "Avenir Next", sans-serif; text-overflow: ellipsis; white-space: nowrap; }
 .flow-node small { display: block; margin-top: 8px; overflow: hidden; color: var(--muted); font: 500 8px/1.4 "SFMono-Regular", monospace; text-overflow: ellipsis; white-space: nowrap; }
 .prompt-flow-node p { display: -webkit-box; margin: 0; overflow: hidden; color: #354754; font-size: 11px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.codex-flow-node p, .comfy-flow-node p, .loop-flow-node p { display: -webkit-box; margin: 7px 0 0; overflow: hidden; color: #354754; font-size: 10px; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.group-flow-node { width: 260px; min-height: 110px; border-style: dashed; background: rgba(225, 235, 240, .7); box-shadow: none; }
+.group-flow-node.color-amber { border-color: #cba25d; background: rgba(250, 240, 218, .72); }
+.group-flow-node.color-green { border-color: #73a18d; background: rgba(226, 240, 233, .72); }
+.flow-workspace .react-flow__minimap { overflow: hidden; border: 1px solid #cbd5db; border-radius: 8px; background: rgba(251, 252, 253, .9); box-shadow: 0 8px 24px rgba(24, 37, 51, .08); }
 .generation-flow-node { min-height: 181px; padding-left: 58px; }
 .generation-flow-node > .node-splice { left: 40px; }
 .node-port-list > span { position: absolute; left: 8px; color: #71808a; font-size: 7px; line-height: 1; transform: translateY(-50%); }
