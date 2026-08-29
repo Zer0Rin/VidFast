@@ -57,6 +57,7 @@ from vidfast_canvas_assets import (
 )
 from vidfast_canvas_service import CanvasRunService, CanvasServiceError
 from vidfast_canvas_graph import CanvasGraphService
+from vidfast_codex_mailbox import CodexMailbox, CodexMailboxError
 
 
 KIND_NAMES = {"image": "图片", "video": "视频", "audio": "音频"}
@@ -341,7 +342,8 @@ class WebUIApp:
                  base_url=None, settings_store=None, registry=DEFAULT_REGISTRY,
                  capability_store=None, probe_factory=None,
                  canvas_store=None, canvas_asset_store=None,
-                 canvas_service=None, canvas_graph_service=None):
+                 canvas_service=None, canvas_graph_service=None,
+                 codex_mailbox=None):
         root = Path(__file__).resolve().parent
         self.web_root = Path(web_root or root / "webui").resolve()
         self.output_root = Path(output_root or root / "output" / "vidfast_webui").resolve()
@@ -381,6 +383,9 @@ class WebUIApp:
             self.canvas_graph_service = (
                 canvas_graph_service or CanvasGraphService(
                     self.canvas_store, self.canvas_asset_store))
+            self.codex_mailbox = codex_mailbox or CodexMailbox(
+                canvas_root, self.canvas_store, self.canvas_asset_store)
+            self.codex_mailbox.recover_ready_deliveries()
         except Exception:
             self.release_instance_lock()
             raise
@@ -413,7 +418,8 @@ class WebUIApp:
             details = ({"latest": error.latest}
                        if error.latest is not None else None)
             return WebUIError(error.code, str(error), error.status, details)
-        if isinstance(error, (CanvasAssetError, CanvasServiceError)):
+        if isinstance(error, (CanvasAssetError, CanvasServiceError,
+                              CodexMailboxError)):
             details = None
             latest = getattr(error, "latest", None)
             if latest is not None:
@@ -424,7 +430,8 @@ class WebUIApp:
     def canvas_call(self, function, *args, **kwargs):
         try:
             return function(*args, **kwargs)
-        except (CanvasStoreError, CanvasAssetError, CanvasServiceError) as error:
+        except (CanvasStoreError, CanvasAssetError, CanvasServiceError,
+                CodexMailboxError) as error:
             raise self._canvas_error(error) from error
 
     def canvas_bootstrap(self, include_private=False):
@@ -439,6 +446,10 @@ class WebUIApp:
                 "projects": self.canvas_call(self.canvas_store.list_projects),
                 "canvases": self.canvas_call(self.canvas_store.list_canvases),
                 "assets": self.canvas_call(self.canvas_asset_store.list),
+                "codex_requests": self.canvas_call(
+                    self.codex_mailbox.list_requests),
+                "codex_unattached": self.canvas_call(
+                    self.codex_mailbox.list_unattached),
                 "jobs": self.list_jobs(),
                 "warning": self.history_warning,
             })
@@ -1675,6 +1686,34 @@ def _handler_for(app):
                     project_id[0] or None,
                     deleted[0].lower() in {"1", "true"})})
                 return True
+            if path == "/api/canvas/codex/requests":
+                unexpected = set(parameters) - {"canvas_id", "status"}
+                if unexpected:
+                    raise WebUIError("validation_error", "Codex 待办查询参数无效")
+                canvas_id = parameters.get("canvas_id", [None])
+                status = parameters.get("status", [None])
+                if len(canvas_id) != 1 or len(status) != 1:
+                    raise WebUIError("validation_error", "Codex 待办查询参数重复")
+                self._send_json(200, {"requests": app.canvas_call(
+                    app.codex_mailbox.list_requests,
+                    canvas_id[0] or None, status[0] or None)})
+                return True
+            if path == "/api/canvas/codex/unattached":
+                if set(parameters) - {"canvas_id"}:
+                    raise WebUIError("validation_error", "未挂接结果查询参数无效")
+                canvas_id = parameters.get("canvas_id", [None])
+                if len(canvas_id) != 1:
+                    raise WebUIError("validation_error", "未挂接结果查询参数重复")
+                self._send_json(200, {"results": app.canvas_call(
+                    app.codex_mailbox.list_unattached, canvas_id[0] or None)})
+                return True
+            match = re.fullmatch(
+                r"/api/canvas/codex/requests/([^/]+)/([^/]+)", path)
+            if match:
+                self._send_json(200, app.canvas_call(
+                    app.codex_mailbox.get_request,
+                    match.group(1), match.group(2)))
+                return True
             match = re.fullmatch(
                 r"/api/canvas/canvases/([^/]+)/pending-results", path)
             if match:
@@ -1717,6 +1756,43 @@ def _handler_for(app):
                     project_id, uploaded["filename"],
                     uploaded["content_type"], uploaded["data"])
                 self._send_json(201, item)
+                return True
+            if path == "/api/canvas/codex/requests":
+                payload = self._json_object(maximum=4 * 1024 * 1024)
+                if set(payload) - {
+                        "canvas_id", "node_ids", "mode", "base_revision",
+                        "composer"} or not {
+                        "canvas_id", "node_ids", "mode", "base_revision"
+                        }.issubset(payload):
+                    raise WebUIError("validation_error", "创建 Codex 待办字段无效")
+                self._send_json(201, app.canvas_call(
+                    app.codex_mailbox.create_request,
+                    payload["canvas_id"], payload["node_ids"], payload["mode"],
+                    payload["base_revision"], payload.get("composer")))
+                return True
+            match = re.fullmatch(
+                r"/api/canvas/codex/requests/([^/]+)/([^/]+)/(claim|cancel|fail|publish)",
+                path)
+            if match:
+                canvas_id, run_id, action = match.groups()
+                if action == "fail":
+                    payload = self._json_object()
+                    if set(payload) != {"error"}:
+                        raise WebUIError("validation_error", "失败待办字段无效")
+                    result = app.canvas_call(
+                        app.codex_mailbox.fail_request,
+                        canvas_id, run_id, payload["error"])
+                else:
+                    payload = self._json_object()
+                    if payload:
+                        raise WebUIError("validation_error", "待办操作不接受字段")
+                    method = {
+                        "claim": app.codex_mailbox.claim_request,
+                        "cancel": app.codex_mailbox.cancel_request,
+                        "publish": app.codex_mailbox.publish_delivery,
+                    }[action]
+                    result = app.canvas_call(method, canvas_id, run_id)
+                self._send_json(200, result)
                 return True
             if path == "/api/canvas/runs/prepare":
                 payload = self._json_object()

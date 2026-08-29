@@ -915,6 +915,11 @@ class CanvasHTTPTests(unittest.TestCase):
             ("POST", "/api/canvas/assets/a1/rename"),
             ("POST", "/api/canvas/assets/a1/move"),
             ("DELETE", "/api/canvas/assets/a1"),
+            ("POST", "/api/canvas/codex/requests"),
+            ("POST", "/api/canvas/codex/requests/c1/r1/claim"),
+            ("POST", "/api/canvas/codex/requests/c1/r1/fail"),
+            ("POST", "/api/canvas/codex/requests/c1/r1/cancel"),
+            ("POST", "/api/canvas/codex/requests/c1/r1/publish"),
             ("POST", "/api/canvas/runs/prepare"),
             ("POST", "/api/canvas/runs/submit"),
             ("POST", "/api/canvas/canvases/c1/results"),
@@ -1081,7 +1086,46 @@ class CanvasHTTPTests(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(conflict["error"]["code"], "canvas_conflict")
 
-    def test_run_prepare_submit_pending_and_idempotent_result(self):
+    def test_codex_request_http_lifecycle_uses_frozen_canvas(self):
+        status, _, canvas = self.json_request(
+            "POST", "/api/canvas/canvases",
+            {"project_id": "default", "title": "Codex HTTP"})
+        self.assertEqual(status, 201)
+        status, _, canvas = self.json_request(
+            "POST", f"/api/canvas/canvases/{canvas['id']}/patch", {
+                "base_revision": 0,
+                "idempotency_key": "add-http-prompt",
+                "operations": [{"op": "add_nodes", "nodes": [{
+                    "id": "prompt-http", "type": "prompt",
+                    "position": {"x": 0, "y": 0},
+                    "data": {"text": "生成一张纸船图"},
+                }]}],
+            })
+        self.assertEqual(status, 200)
+
+        status, _, request = self.json_request(
+            "POST", "/api/canvas/codex/requests", {
+                "canvas_id": canvas["id"], "node_ids": ["prompt-http"],
+                "mode": "codex_image", "base_revision": canvas["revision"],
+            })
+        self.assertEqual((status, request["status"]), (201, "waiting_codex"))
+        path = (f"/api/canvas/codex/requests/{canvas['id']}/"
+                f"{request['run_id']}")
+        status, _, fetched = self.json_request("GET", path)
+        self.assertEqual((status, fetched["snapshot"]["revision"]), (200, 1))
+        status, _, listing = self.json_request(
+            "GET", f"/api/canvas/codex/requests?canvas_id={canvas['id']}")
+        self.assertEqual((status, listing["requests"][0]["run_id"]),
+                         (200, request["run_id"]))
+        status, _, claimed = self.json_request("POST", path + "/claim")
+        self.assertEqual((status, claimed["status"]), (200, "claimed"))
+        status, _, failed = self.json_request(
+            "POST", path + "/fail", {"error": "需要补充参考"})
+        self.assertEqual((status, failed["status"]), (200, "failed"))
+        status, _, cancelled = self.json_request("POST", path + "/cancel")
+        self.assertEqual((status, cancelled["status"]), (200, "cancelled"))
+
+    def test_video_run_prepare_submit_pending_and_idempotent_result(self):
         status, _, canvas = self.json_request(
             "POST", "/api/canvas/canvases",
             {"project_id": "default", "title": "Run"})

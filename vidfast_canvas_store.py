@@ -29,7 +29,10 @@ NODE_DATA_FIELDS = {
     "video_generation": {
         "model_id", "parameters", "save_name", "run_id", "task_id", "status",
     },
-    "result": {"run_id", "task_id", "media_url", "completed_at"},
+    "result": {
+        "run_id", "task_id", "media_url", "completed_at", "source",
+        "output_kind", "text", "asset_ids", "summary", "status",
+    },
 }
 _SENSITIVE_PARAMETER_PARTS = {
     "api_key", "apikey", "authorization", "credential", "password",
@@ -636,6 +639,31 @@ class CanvasStore:
                 if type(value) is not int or value < 0:
                     raise CanvasStoreError("invalid_canvas", "结果完成时间无效")
                 safe["completed_at"] = value
+            if "source" in data:
+                if data["source"] not in {"codex", "video", "comfyui"}:
+                    raise CanvasStoreError("invalid_canvas", "结果来源无效")
+                safe["source"] = data["source"]
+            if "output_kind" in data:
+                if data["output_kind"] not in {
+                        "text", "image", "video", "audio", "mixed"}:
+                    raise CanvasStoreError("invalid_canvas", "结果类型无效")
+                safe["output_kind"] = data["output_kind"]
+            for key, maximum in (("text", 65536), ("summary", 1024),
+                                 ("status", 64)):
+                if key in data:
+                    if not isinstance(data[key], str):
+                        raise CanvasStoreError(
+                            "invalid_canvas", f"结果 {key} 必须是文本")
+                    safe[key] = sanitize_text(data[key], maximum)
+            if "asset_ids" in data:
+                asset_ids = data["asset_ids"]
+                if not isinstance(asset_ids, list) or len(asset_ids) > 20:
+                    raise CanvasStoreError("invalid_canvas", "结果素材列表无效")
+                safe["asset_ids"] = [
+                    self._validate_id(item, "素材 ID") for item in asset_ids
+                ]
+                if len(set(safe["asset_ids"])) != len(safe["asset_ids"]):
+                    raise CanvasStoreError("invalid_canvas", "结果素材不能重复")
         try:
             return json.loads(json.dumps(
                 safe, ensure_ascii=False, allow_nan=False))
