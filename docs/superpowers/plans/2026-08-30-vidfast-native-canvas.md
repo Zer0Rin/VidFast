@@ -185,7 +185,7 @@ git commit -m "feat: add versioned canvas store"
 - Consumes: `CanvasStore.list_canvases()` and `CanvasStore.get_canvas()` for reference checks; an injected `mime_probe(path) -> str` for tests.
 - Produces: `CanvasAssetStore(root, canvas_store, clock=time.time, id_factory=..., mime_probe=...)`, methods `import_bytes(project_id, filename, content_type, data)`, `get(asset_id, deleted=False)`, `list(project_id=None, deleted=False)`, `resolve_content(asset_id) -> (Path, str)`, `trash(asset_id)`, `restore(asset_id)`, and `purge(asset_id)`.
 
-- [ ] **Step 1: Write failing asset security tests**
+- [x] **Step 1: Write failing asset security tests**
 
 ```python
 def test_import_uses_managed_id_and_never_persists_original_path(self):
@@ -212,13 +212,13 @@ def test_referenced_asset_cannot_be_purged(self):
         self.assets.purge(item["id"])
 ```
 
-- [ ] **Step 2: Run the test and verify it fails because the module is absent**
+- [x] **Step 2: Run the test and verify it fails because the module is absent**
 
 Run: `python3 -m unittest -v test_vidfast_canvas_assets.py`
 
 Expected: `ModuleNotFoundError` for `vidfast_canvas_assets`.
 
-- [ ] **Step 3: Implement import validation and storage**
+- [x] **Step 3: Implement import validation and storage**
 
 Use these exact allowlists:
 
@@ -242,11 +242,11 @@ The default MIME probe runs `/usr/bin/file --brief --mime-type <path>` with `sub
 
 Store only `id`, `project_id`, `kind`, `display_name`, `stored_name`, `sha256`, `size`, `mime_type`, `created_at`, and `deleted_at`. `resolve_content()` resolves the registered path, rejects symlinks, and verifies `Path.relative_to(<root>/assets)` before returning it.
 
-- [ ] **Step 4: Add traversal, symlink, hashing, trash, and restore tests**
+- [x] **Step 4: Add traversal, symlink, hashing, trash, and restore tests**
 
 Test filenames `../../secret.png`, an unknown asset ID, a metadata `stored_name` containing `../`, a symlink replacing a registered file, duplicate bytes in the same project, trash/restore round trips, and purge after the final canvas reference is removed. Assert metadata files use mode `0o600` and asset directories use `0o700`.
 
-- [ ] **Step 5: Run tests and commit**
+- [x] **Step 5: Run tests and commit**
 
 Run: `python3 -m unittest -v test_vidfast_canvas_assets.py test_vidfast_canvas_store.py`
 
