@@ -4,6 +4,7 @@ __pycache__/
 .DS_Store
 .venv/
 venv/
+.worktrees/
 
 # Local settings, task history, generated media and temporary files
 output/
