@@ -157,4 +157,20 @@ describe('CanvasApi', () => {
       idempotency_key: 'patch-1',
     });
   });
+
+  it('creates a Codex request without any Codex endpoint or credential', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new CanvasApi('session-1').createCodexRequest({
+      canvas_id: 'c1', node_ids: ['n1'], mode: 'codex_image', base_revision: 4,
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/canvas/codex/requests');
+    expect(JSON.parse(String(init.body))).toEqual({
+      canvas_id: 'c1', node_ids: ['n1'], mode: 'codex_image', base_revision: 4,
+    });
+    expect(String(init.body).toLowerCase()).not.toMatch(/api_key|token|codex_url/);
+  });
 });

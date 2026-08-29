@@ -39,9 +39,15 @@ export interface VideoGenerationNodeData extends Record<string, unknown> {
 
 export interface ResultNodeData extends Record<string, unknown> {
   run_id: string;
-  task_id: string;
-  media_url: string;
+  task_id?: string;
+  media_url?: string;
   completed_at: number;
+  source?: 'codex' | 'video' | 'comfyui';
+  output_kind?: 'text' | 'image' | 'video' | 'audio' | 'mixed';
+  text?: string;
+  asset_ids?: string[];
+  summary?: string;
+  status?: string;
 }
 
 export type AssetNode = CanvasNodeBase<'asset', AssetNodeData>;
@@ -238,8 +244,46 @@ export interface CanvasBootstrap {
   projects?: Project[];
   canvases?: CanvasRecord[];
   assets?: AssetRecord[];
+  codex_requests?: CodexRequest[];
+  codex_unattached?: CodexDeliveryResult[];
   jobs?: PublicJob[];
   warning?: string | null;
+}
+
+export type CodexRequestMode = 'codex_llm' | 'codex_image' | 'workflow';
+export type CodexRequestStatus =
+  | 'waiting_codex' | 'claimed' | 'failed' | 'cancelled'
+  | 'quarantined' | 'imported';
+
+export interface CodexDeliveryResult {
+  run_id: string;
+  canvas_id: string;
+  node_id: string | null;
+  output_kind: 'text' | 'image' | 'video' | 'audio' | 'mixed';
+  text: string;
+  asset_ids: string[];
+  summary: string;
+  attached: boolean;
+  created: boolean;
+  imported_at: number;
+}
+
+export interface CodexRequest {
+  schema_version: 1;
+  canvas_id: string;
+  project_id: string;
+  run_id: string;
+  node_id: string | null;
+  node_ids: string[];
+  mode: CodexRequestMode;
+  status: CodexRequestStatus;
+  canvas_revision: number;
+  snapshot: Record<string, unknown>;
+  created_at: number;
+  updated_at: number;
+  claimed_at: number | null;
+  error: string | null;
+  delivery_result: CodexDeliveryResult | null;
 }
 
 export interface ResultReconciliation {

@@ -5,6 +5,9 @@ import type {
   CanvasKind,
   CanvasPatchOperation,
   CanvasRecord,
+  CodexDeliveryResult,
+  CodexRequest,
+  CodexRequestMode,
   PendingResult,
   PreparedRun,
   Project,
@@ -265,6 +268,39 @@ export class CanvasApi {
 
   async purgeAsset(assetId: string): Promise<void> {
     return this.json<void>(`/api/canvas/assets/${assetId}`, 'DELETE');
+  }
+
+  async listCodexRequests(canvasId?: string): Promise<CodexRequest[]> {
+    const query = canvasId
+      ? `?canvas_id=${encodeURIComponent(canvasId)}`
+      : '';
+    const response = await this.json<{ requests: CodexRequest[] }>(
+      `/api/canvas/codex/requests${query}`);
+    return response.requests;
+  }
+
+  async createCodexRequest(request: {
+    canvas_id: string;
+    node_ids: string[];
+    mode: CodexRequestMode;
+    base_revision: number;
+  }): Promise<CodexRequest> {
+    return this.json<CodexRequest>(
+      '/api/canvas/codex/requests', 'POST', request);
+  }
+
+  async cancelCodexRequest(canvasId: string, runId: string): Promise<CodexRequest> {
+    return this.json<CodexRequest>(
+      `/api/canvas/codex/requests/${canvasId}/${runId}/cancel`, 'POST', {});
+  }
+
+  async listUnattachedResults(canvasId?: string): Promise<CodexDeliveryResult[]> {
+    const query = canvasId
+      ? `?canvas_id=${encodeURIComponent(canvasId)}`
+      : '';
+    const response = await this.json<{ results: CodexDeliveryResult[] }>(
+      `/api/canvas/codex/unattached${query}`);
+    return response.results;
   }
 
   async prepareRun(canvasId: string, nodeId: string): Promise<PreparedRun> {

@@ -109,6 +109,17 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
   await page.getByLabel('画布标题').fill('智能验收画布');
   await page.getByRole('button', { name: '新建智能画布' }).click();
   await expect(page.locator('.flow-toolbar').getByText('智能验收画布')).toBeVisible();
+  await page.getByRole('button', { name: '交给 Codex', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: '节点检查器' }).getByText(
+    '待 Codex 处理', { exact: true })).toBeVisible();
+  await expect(page.getByText('回到绑定的 Codex 任务并输入“处理待办”')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('complementary', { name: '节点检查器' }).getByText(
+    '待 Codex 处理', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /任务/ }).click();
+  await expect(page.getByText('Codex 生图')).toBeVisible();
+  await expect(page.getByText('待 Codex 处理', { exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: '关闭' }).click();
   await page.getByRole('complementary', { name: '项目' }).getByText(
     '浏览器验收项目', { exact: true }).click();
   await expect(page.getByText('智能画布', { exact: true })).toBeVisible();

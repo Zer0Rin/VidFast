@@ -2,6 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { CanvasApi, CanvasApiError } from './api';
 import { ConfirmRunDialog } from './components/ConfirmRunDialog';
+import { CodexHandoff } from './components/CodexHandoff';
 import { ConflictDialog } from './components/ConflictDialog';
 import { NodeInspector } from './components/NodeInspector';
 import { ProjectBrowser } from './components/ProjectBrowser';
@@ -22,6 +23,8 @@ import type {
   CanvasKind,
   CanvasRecord,
   AssetRecord,
+  CodexRequest,
+  CodexRequestMode,
   Project,
   PublicJob,
   Point,
@@ -180,7 +183,9 @@ export function App() {
   }, [canvasState.present, canvasState.dirty]);
 
   const hasActiveJobs = (bootstrap?.jobs ?? []).some((job) =>
-    ['queued', 'submitting', 'running', 'downloading'].includes(job.status ?? ''));
+    ['queued', 'submitting', 'running', 'downloading'].includes(job.status ?? '')) ||
+    (bootstrap?.codex_requests ?? []).some((request) =>
+      ['waiting_codex', 'claimed'].includes(request.status));
 
   useEffect(() => {
     if (!bootstrap?.session_token) return undefined;
@@ -191,15 +196,33 @@ export function App() {
       if (!api) return;
       let delay = 15_000;
       try {
-        const jobs = await api.listJobs();
+        const [jobs, requests, unattached] = await Promise.all([
+          api.listJobs(), api.listCodexRequests(), api.listUnattachedResults(),
+        ]);
         if (cancelled) return;
-        setBootstrap((value) => value ? { ...value, jobs } : value);
+        setBootstrap((value) => value ? {
+          ...value, jobs, codex_requests: requests, codex_unattached: unattached,
+        } : value);
         if (jobs.some((job) => ['queued', 'submitting', 'running', 'downloading'].includes(
-          job.status ?? ''))) {
+          job.status ?? '')) || requests.some((request) =>
+          ['waiting_codex', 'claimed'].includes(request.status))) {
           delay = 2_500;
         }
         const canvasId = latestDraftRef.current?.id;
-        if (canvasId && !dirtyRef.current) await reconcileResults(canvasId);
+        if (canvasId && !dirtyRef.current) {
+          await reconcileResults(canvasId);
+          if (requests.some((request) =>
+            request.canvas_id === canvasId && request.status === 'imported')) {
+            const fresh = await api.getCanvas(canvasId);
+            if (fresh.revision > revisionRef.current && !dirtyRef.current) {
+              revisionRef.current = fresh.revision;
+              latestDraftRef.current = fresh;
+              dispatch({ type: 'load', canvas: fresh });
+              updateBootstrapCanvas(fresh);
+              setSaveLabel('已保存');
+            }
+          }
+        }
       } catch (error) {
         if (!cancelled) {
           setRunError(error instanceof Error ? error.message : '任务状态读取失败');
@@ -225,7 +248,7 @@ export function App() {
   const counts = useMemo(() => ({
     projects: bootstrap?.projects?.length ?? 0,
     canvases: bootstrap?.canvases?.length ?? 0,
-    jobs: bootstrap?.jobs?.length ?? 0,
+    jobs: (bootstrap?.jobs?.length ?? 0) + (bootstrap?.codex_requests?.length ?? 0),
   }), [bootstrap]);
 
   const runStatusByNode = useMemo(() => {
@@ -246,6 +269,40 @@ export function App() {
     const jobs = await api.listJobs();
     setBootstrap((value) => value ? { ...value, jobs } : value);
     return jobs;
+  }
+
+  async function createCodexRequest(
+    mode: CodexRequestMode,
+    nodeIds: string[],
+  ) {
+    const api = apiRef.current;
+    const canvas = latestDraftRef.current;
+    if (!api || !canvas) throw new Error('画布服务尚未就绪');
+    await autosaverRef.current?.flush();
+    const request = await api.createCodexRequest({
+      canvas_id: canvas.id,
+      node_ids: nodeIds,
+      mode,
+      base_revision: revisionRef.current,
+    });
+    setBootstrap((value) => value ? {
+      ...value,
+      codex_requests: [request, ...(value.codex_requests ?? []).filter(
+        (item) => item.run_id !== request.run_id)],
+    } : value);
+    return request;
+  }
+
+  async function cancelCodexRequest(request: CodexRequest) {
+    const api = apiRef.current;
+    if (!api) return;
+    const cancelled = await api.cancelCodexRequest(
+      request.canvas_id, request.run_id);
+    setBootstrap((value) => value ? {
+      ...value,
+      codex_requests: (value.codex_requests ?? []).map((item) =>
+        item.run_id === cancelled.run_id ? cancelled : item),
+    } : value);
   }
 
   async function reconcileResults(canvasId: string) {
@@ -862,6 +919,20 @@ export function App() {
 
           <aside className="inspector-rail" aria-label="节点检查器">
             <span className="inspector-kicker">检查器</span>
+            {canvasState.present && (
+              <CodexHandoff
+                canvas={canvasState.present}
+                selectedNodeIds={selectedNodeId ? [selectedNodeId] : []}
+                requests={(bootstrap?.codex_requests ?? []).filter(
+                  (request) => request.canvas_id === canvasState.present?.id)}
+                onCreate={createCodexRequest}
+                onCancel={async (runId) => {
+                  const request = (bootstrap?.codex_requests ?? []).find(
+                    (item) => item.run_id === runId);
+                  if (request) await cancelCodexRequest(request);
+                }}
+              />
+            )}
             {selectedNode ? (
               <NodeInspector
                 node={selectedNode}
@@ -923,10 +994,17 @@ export function App() {
       <TaskDrawer
         open={tasksOpen}
         jobs={bootstrap?.jobs ?? []}
+        codexRequests={bootstrap?.codex_requests ?? []}
+        unattachedResults={bootstrap?.codex_unattached ?? []}
         onClose={() => setTasksOpen(false)}
         onRefresh={(jobId) => void refreshTask(jobId)}
         onDelete={(jobId) => void deleteTask(jobId)}
         onGoToCanvas={(job) => void goToCanvasTask(job)}
+        onGoToCodexCanvas={(request) => {
+          void selectCanvas(request.canvas_id);
+          setTasksOpen(false);
+        }}
+        onCancelCodex={(request) => void cancelCodexRequest(request)}
       />
       <RecycleBin
         open={recycleOpen}
