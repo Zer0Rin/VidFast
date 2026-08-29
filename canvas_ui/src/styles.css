@@ -115,3 +115,96 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Graph editor */
+.canvas-stage { display: block; min-height: 0; }
+.flow-workspace { position: relative; width: 100%; height: 100%; min-height: 0; }
+.flow-toolbar {
+  position: absolute; z-index: 8; top: 12px; left: 50%; display: flex; align-items: center;
+  gap: 18px; max-width: calc(100% - 28px); padding: 7px 8px 7px 12px;
+  border: 1px solid rgba(194, 205, 212, .9); border-radius: 10px;
+  background: rgba(251, 252, 253, .94); box-shadow: 0 9px 28px rgba(24, 37, 51, .09);
+  transform: translateX(-50%);
+}
+.flow-toolbar > span { max-width: 180px; overflow: hidden; font: 650 11px/1 "Avenir Next", sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.flow-toolbar > div { display: flex; gap: 4px; }
+.flow-toolbar button { min-height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: white; color: #52636e; font-size: 9px; }
+.flow-toolbar button:nth-child(2) { border-color: #dec18d; color: #825c1e; }
+.flow-toolbar button:disabled { cursor: default; opacity: .4; }
+.connection-error { position: absolute; z-index: 9; top: 61px; left: 50%; margin: 0; padding: 7px 10px; border: 1px solid #dfb9b9; border-radius: 7px; background: #fff7f7; color: #9a4141; font-size: 10px; transform: translateX(-50%); }
+.flow-workspace .react-flow { background: #e9eef1; }
+.flow-workspace .react-flow__controls { overflow: hidden; border: 1px solid #cbd5db; border-radius: 8px; box-shadow: 0 8px 24px rgba(24, 37, 51, .09); }
+.flow-workspace .react-flow__controls-button { border-bottom-color: #d9e0e4; background: rgba(251, 252, 253, .96); }
+.flow-workspace .react-flow__edge-path { stroke: #668395; stroke-width: 1.6; }
+.flow-workspace .react-flow__edge.selected .react-flow__edge-path { stroke: var(--amber); stroke-width: 2.2; }
+
+.flow-node { position: relative; width: 208px; min-height: 92px; overflow: visible; padding: 17px 16px 14px 22px; border: 1px solid #c7d2d9; border-radius: 10px; background: rgba(251, 252, 253, .98); box-shadow: 0 10px 30px rgba(24, 37, 51, .11); }
+.flow-node.selected { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(63, 111, 136, .14), 0 13px 34px rgba(24, 37, 51, .13); }
+.node-splice { position: absolute; top: 10px; bottom: 10px; left: 8px; width: 5px; border-radius: 2px; background: repeating-linear-gradient(180deg, var(--blue) 0 9px, transparent 9px 13px); }
+.node-splice.prompt { background: repeating-linear-gradient(180deg, #758897 0 9px, transparent 9px 13px); }
+.node-splice.generation { background: repeating-linear-gradient(180deg, var(--amber) 0 9px, transparent 9px 13px); }
+.node-splice.result { background: repeating-linear-gradient(180deg, var(--green) 0 9px, transparent 9px 13px); }
+.node-splice.video { background: repeating-linear-gradient(180deg, #70658c 0 9px, transparent 9px 13px); }
+.node-splice.audio { background: repeating-linear-gradient(180deg, #9a6a56 0 9px, transparent 9px 13px); }
+.node-kind { display: block; margin-bottom: 8px; color: var(--muted); font: 700 8px/1 "SFMono-Regular", monospace; letter-spacing: .1em; }
+.flow-node strong { display: block; overflow: hidden; font: 650 13px/1.3 "Avenir Next", sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.flow-node small { display: block; margin-top: 8px; overflow: hidden; color: var(--muted); font: 500 8px/1.4 "SFMono-Regular", monospace; text-overflow: ellipsis; white-space: nowrap; }
+.prompt-flow-node p { display: -webkit-box; margin: 0; overflow: hidden; color: #354754; font-size: 11px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.generation-flow-node { min-height: 163px; padding-left: 58px; }
+.generation-flow-node > .node-splice { left: 40px; }
+.node-port-list > span { position: absolute; left: 8px; color: #71808a; font-size: 7px; line-height: 1; transform: translateY(-50%); }
+.node-port-list .react-flow__handle { left: -12px; width: 8px; height: 8px; border: 2px solid var(--paper); background: #6f8795; }
+.flow-node > .react-flow__handle { width: 9px; height: 9px; border: 2px solid var(--paper); background: var(--blue); }
+.result-flow-node { width: 240px; }
+.result-flow-node video { display: block; width: 100%; max-height: 135px; border-radius: 6px; background: #162029; }
+.unsafe-result { margin: 0; color: #9a4141; font-size: 10px; }
+
+.rail-select { display: grid; gap: 5px; margin: 18px 4px 10px; color: var(--muted); font-size: 9px; }
+.rail-select select, .rail-inline-form input, .node-summary select, .node-summary textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); }
+.rail-select select { min-height: 34px; padding: 0 8px; font-size: 11px; }
+.rail-inline-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; margin: 9px 4px; }
+.rail-inline-form input { min-height: 32px; padding: 0 8px; font-size: 10px; }
+.rail-inline-form button, .rail-rename { min-height: 32px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--blue); font-size: 9px; }
+.rail-rename { width: calc(100% - 8px); margin: 0 4px 8px; }
+.canvas-create { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.canvas-list { display: grid; gap: 5px; margin-top: 10px; }
+.canvas-list-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 5px; border: 1px solid transparent; border-radius: 9px; }
+.canvas-list-item:hover { background: rgba(255, 255, 255, .55); }
+.canvas-list-item.selected { border-color: #c5d4dc; background: var(--paper); }
+.canvas-list-item > button { min-width: 0; padding: 5px; border: 0; background: transparent; text-align: left; }
+.canvas-list-item strong, .canvas-list-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-list-item strong { font-size: 10px; }
+.canvas-list-item small { margin-top: 4px; color: var(--muted); font-size: 8px; }
+.canvas-list-item > div { display: flex; align-items: center; }
+.canvas-list-item > div button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 11px; }
+.canvas-list-item > div button:hover { background: #e7ecef; color: var(--ink); }
+.rail-empty { margin: 18px 7px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+
+.save-indicator.dirty i { background: var(--amber); box-shadow: 0 0 0 3px rgba(214, 154, 58, .13); }
+.node-summary code { display: block; overflow: hidden; margin: 0 0 18px; color: var(--muted); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.node-summary label { display: grid; gap: 6px; color: var(--muted); font-size: 9px; }
+.node-summary textarea { min-height: 150px; resize: vertical; padding: 9px; color: var(--ink); font-size: 11px; line-height: 1.55; }
+.node-summary select { min-height: 36px; padding: 0 8px; font-size: 11px; }
+.node-summary p { color: var(--muted); font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.inspector-actions { display: flex; gap: 6px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.inspector-actions button { min-height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); font-size: 9px; }
+.inspector-actions .danger { color: #9a4141; }
+
+.dialog-backdrop { position: fixed; z-index: 50; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(24, 37, 51, .28); backdrop-filter: blur(3px); }
+.conflict-dialog { width: min(430px, 100%); padding: 26px; border: 1px solid #cbd5db; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); }
+.conflict-dialog > span { color: #9a651e; font: 700 9px/1 "SFMono-Regular", monospace; letter-spacing: .1em; }
+.conflict-dialog h2 { margin: 8px 0; font: 650 19px/1.3 "Avenir Next", sans-serif; }
+.conflict-dialog p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.65; }
+.conflict-dialog > div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.conflict-dialog button { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: white; font-size: 10px; }
+.conflict-dialog button.primary { border-color: var(--blue); background: var(--blue); color: white; }
+.fatal-canvas-message { min-height: calc(100vh - 58px); display: grid; place-content: center; justify-items: center; padding: 30px; text-align: center; }
+.fatal-canvas-message strong { font: 650 19px/1.3 "Avenir Next", sans-serif; }
+.fatal-canvas-message p { color: var(--muted); font-size: 11px; }
+.fatal-canvas-message button { min-height: 35px; border: 0; border-radius: 8px; background: var(--blue); color: white; }
+
+@media (max-width: 700px) {
+  .flow-toolbar { right: 10px; left: 10px; justify-content: space-between; transform: none; }
+  .flow-toolbar > span { display: none; }
+  .flow-toolbar button { padding: 0 6px; }
+}

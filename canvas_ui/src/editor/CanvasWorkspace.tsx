@@ -1,0 +1,178 @@
+import {
+  addEdge,
+  applyEdgeChanges,
+  applyNodeChanges,
+  Background,
+  BackgroundVariant,
+  Controls,
+  ReactFlow,
+  ReactFlowProvider,
+  useEdgesState,
+  useNodesState,
+  type Connection,
+  type EdgeChange,
+  type NodeChange,
+  type NodeTypes,
+} from '@xyflow/react';
+import { useEffect, useRef, useState } from 'react';
+import '@xyflow/react/dist/style.css';
+
+import type { CanvasEdge, CanvasNode, CanvasRecord } from '../types';
+import { AssetNode } from '../nodes/AssetNode';
+import { PromptNode } from '../nodes/PromptNode';
+import { ResultNode } from '../nodes/ResultNode';
+import { VideoGenerationNode } from '../nodes/VideoGenerationNode';
+import { validateConnection } from './connectionRules';
+import type { ConnectionLike } from './connectionRules';
+
+const nodeTypes = {
+  asset: AssetNode,
+  prompt: PromptNode,
+  video_generation: VideoGenerationNode,
+  result: ResultNode,
+} as unknown as NodeTypes;
+
+interface CanvasWorkspaceProps {
+  canvas: CanvasRecord;
+  onChange: (
+    canvas: CanvasRecord,
+    options: { recordHistory: boolean; historyBase?: CanvasRecord },
+  ) => void;
+  onSelectNode: (nodeId: string | null) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onAddPrompt: () => void;
+  onAddGeneration: () => void;
+}
+
+function Editor({
+  canvas,
+  onChange,
+  onSelectNode,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
+  onAddPrompt,
+  onAddGeneration,
+}: CanvasWorkspaceProps) {
+  const [nodes, setNodes] = useNodesState<CanvasNode>(canvas.nodes);
+  const [edges, setEdges] = useEdgesState<CanvasEdge>(canvas.edges);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const dragBase = useRef<CanvasRecord | null>(null);
+
+  useEffect(() => {
+    setNodes(canvas.nodes);
+    setEdges(canvas.edges);
+  }, [canvas.id, canvas.revision, canvas.nodes, canvas.edges]);
+
+  function publish(nextNodes: CanvasNode[], nextEdges: CanvasEdge[],
+                   recordHistory: boolean, historyBase?: CanvasRecord) {
+    const options = historyBase === undefined
+      ? { recordHistory }
+      : { recordHistory, historyBase };
+    const storedNodes = nextNodes.map(({ id, type, position, data }) => ({
+      id, type, position: { x: position.x, y: position.y }, data,
+    })) as CanvasNode[];
+    const storedEdges = nextEdges.map((edge) => {
+      const stored: CanvasEdge = {
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+      };
+      if (edge.sourceHandle) stored.sourceHandle = edge.sourceHandle;
+      if (edge.targetHandle) stored.targetHandle = edge.targetHandle;
+      return stored;
+    });
+    onChange({ ...canvas, nodes: storedNodes, edges: storedEdges }, options);
+  }
+
+  function handleNodesChange(changes: NodeChange<CanvasNode>[]) {
+    const meaningful = changes.filter((change) =>
+      change.type === 'position' || change.type === 'remove' || change.type === 'add');
+    const next = applyNodeChanges(changes, nodes);
+    setNodes(next);
+    if (meaningful.length === 0) return;
+    const dragging = meaningful.some((change) =>
+      change.type === 'position' && change.dragging === true);
+    const dragEnded = meaningful.some((change) =>
+      change.type === 'position' && change.dragging === false);
+    if (dragging && dragBase.current === null) {
+      dragBase.current = canvas;
+    }
+    if (dragEnded) {
+      const base = dragBase.current ?? canvas;
+      dragBase.current = null;
+      publish(next, edges, true, base);
+    } else {
+      publish(next, edges, !dragging);
+    }
+  }
+
+  function handleEdgesChange(changes: EdgeChange<CanvasEdge>[]) {
+    const next = applyEdgeChanges(changes, edges);
+    setEdges(next);
+    if (changes.some((change) => change.type !== 'select')) {
+      publish(nodes, next, true);
+    }
+  }
+
+  function verdict(connection: ConnectionLike) {
+    const result = validateConnection(connection, nodes, edges);
+    setConnectionError(result.ok ? null : result.message);
+    return result;
+  }
+
+  function handleConnect(connection: Connection) {
+    if (!verdict(connection).ok) return;
+    const next = addEdge({
+      ...connection,
+      id: `edge-${crypto.randomUUID()}`,
+    }, edges) as CanvasEdge[];
+    setEdges(next);
+    publish(nodes, next, true);
+  }
+
+  return (
+    <div className="flow-workspace">
+      <div className="flow-toolbar">
+        <span>{canvas.title}</span>
+        <div>
+          <button type="button" onClick={onAddPrompt}>＋ 提示词</button>
+          <button type="button" onClick={onAddGeneration}>＋ 视频生成</button>
+          <button type="button" onClick={onUndo} disabled={!canUndo}>撤销</button>
+          <button type="button" onClick={onRedo} disabled={!canRedo}>重做</button>
+        </div>
+      </div>
+      {connectionError && <p className="connection-error" role="alert">{connectionError}</p>}
+      <ReactFlow<CanvasNode, CanvasEdge>
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        onNodesChange={handleNodesChange}
+        onEdgesChange={handleEdgesChange}
+        onConnect={handleConnect}
+        isValidConnection={(connection) => verdict(connection).ok}
+        onNodeClick={(_event, node) => onSelectNode(node.id)}
+        onPaneClick={() => onSelectNode(null)}
+        fitView
+        minZoom={0.2}
+        maxZoom={2}
+        deleteKeyCode={['Backspace', 'Delete']}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#9baab3" />
+        <Controls showInteractive={false} position="bottom-left" />
+      </ReactFlow>
+    </div>
+  );
+}
+
+export function CanvasWorkspace(props: CanvasWorkspaceProps) {
+  return (
+    <ReactFlowProvider>
+      <Editor {...props} />
+    </ReactFlowProvider>
+  );
+}

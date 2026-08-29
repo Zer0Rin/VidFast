@@ -616,7 +616,7 @@ git commit -m "feat: add canvas frontend shell"
 - Consumes: typed API client and project/canvas documents from Task 6.
 - Produces: controlled React Flow state, strong connection validation, project/canvas CRUD UI, 500ms autosave, and 409 conflict actions.
 
-- [ ] **Step 1: Write failing connection-rule tests**
+- [x] **Step 1: Write failing connection-rule tests**
 
 Test `validateConnection(connection, nodes, edges)` with these exact outcomes:
 
@@ -632,15 +632,15 @@ expect(validateConnection(resultToGeneration, nodes, []).ok).toBe(false);
 
 The backend remains authoritative; these rules provide immediate UI feedback only.
 
-- [ ] **Step 2: Implement custom nodes and controlled React Flow**
+- [x] **Step 2: Implement custom nodes and controlled React Flow**
 
 Use `ReactFlowProvider`, `useNodesState`, `useEdgesState`, `addEdge`, `Background`, and `Controls` from `@xyflow/react`. Define `nodeTypes` outside render. Each custom node uses typed `NodeProps` and `Handle` IDs matching the backend handles. `VideoGenerationNode` exposes target handles for prompt, reference image, first frame, last frame, reference video, and reference audio, plus a `video_result` source handle. `ResultNode` has only a `video_result` target and a safe `/media/<job-id>` video source.
 
-- [ ] **Step 3: Implement reducer and current-session undo/redo**
+- [x] **Step 3: Implement reducer and current-session undo/redo**
 
 `canvasReducer` stores `{present, past, future, dirty}`. Coalesce continuous position changes into one history item on drag end. Do not persist history. Copy creates new IDs and strips task/run state from copied generation nodes; copied result nodes are rejected. Delete a node and its incident edges in one reducer action.
 
-- [ ] **Step 4: Implement projects, canvas loading, and autosave**
+- [x] **Step 4: Implement projects, canvas loading, and autosave**
 
 `createAutosaver(save, delay=500)` returns `schedule(document)`, `flush()`, and `cancel()`. A successful save replaces revision and shows `已保存`; a failure preserves dirty state. On `canvas_conflict`, store the local draft in memory and open `ConflictDialog` with two explicit actions:
 
@@ -649,7 +649,7 @@ Use `ReactFlowProvider`, `useNodesState`, `useEdgesState`, `addEdge`, `Backgroun
 
 Add `beforeunload` only while dirty; its text is browser-controlled. Flush autosave before switching canvas when possible, but never block task polling.
 
-- [ ] **Step 5: Run tests, rebuild, and commit**
+- [x] **Step 5: Run tests, rebuild, and commit**
 
 Run: `cd canvas_ui && npm test && npm run build`
 

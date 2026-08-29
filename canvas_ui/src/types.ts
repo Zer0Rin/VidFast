@@ -11,23 +11,22 @@ export interface CanvasViewport extends Point {
   zoom: number;
 }
 
-interface CanvasNodeBase<TType extends NodeType, TData> {
-  id: string;
-  type: TType;
-  position: Point;
-  data: TData;
-}
+type CanvasNodeBase<
+  TType extends NodeType,
+  TData extends Record<string, unknown>,
+> = FlowNode<TData, TType>;
 
-export interface AssetNodeData {
+export interface AssetNodeData extends Record<string, unknown> {
   asset_id: string;
   display_name?: string;
+  kind?: AssetKind;
 }
 
-export interface PromptNodeData {
+export interface PromptNodeData extends Record<string, unknown> {
   text: string;
 }
 
-export interface VideoGenerationNodeData {
+export interface VideoGenerationNodeData extends Record<string, unknown> {
   model_id: string;
   parameters: Record<string, ParameterValue>;
   save_name?: string;
@@ -36,7 +35,7 @@ export interface VideoGenerationNodeData {
   status?: string;
 }
 
-export interface ResultNodeData {
+export interface ResultNodeData extends Record<string, unknown> {
   run_id: string;
   task_id: string;
   media_url: string;
@@ -203,3 +202,4 @@ export interface ResultReconciliation {
   result: ResultNode;
   canvas: CanvasRecord;
 }
+import type { Node as FlowNode } from '@xyflow/react';
