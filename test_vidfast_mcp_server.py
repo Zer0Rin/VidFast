@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from vidfast_mcp_server import (
     SUPPORTED_PROTOCOL_VERSION,
@@ -165,6 +166,39 @@ class VidFastMCPServerTests(unittest.TestCase):
                          "这是通过 MCP 写回的真实文本。")
         self.assertTrue((delivery.parent.parent / "processed" /
                          request["run_id"]).is_dir())
+
+    def test_comfyui_tools_prepare_and_queue_a_real_local_job(self):
+        self.services.comfyui.register_workflow({
+            "schema_version": 1, "id": "mcp_flow", "name": "MCP Flow",
+            "prompt": {
+                "4": {"class_type": "KSampler", "inputs": {"steps": 20}},
+                "9": {"class_type": "SaveImage", "inputs": {"images": ["4", 0]}},
+            },
+            "bindings": {
+                "steps": {"node_id": "4", "input": "steps", "type": "integer"},
+            },
+        })
+        canvas = self.structured(self.call("create_canvas", {
+            "project_id": "default", "title": "MCP Comfy", "kind": "classic",
+        }))
+        canvas = self.structured(self.call("add_nodes", {
+            "canvas_id": canvas["id"], "base_revision": 0,
+            "idempotency_key": "add-comfy", "nodes": [{
+                "id": "comfy1", "type": "comfyui", "position": {"x": 0, "y": 0},
+                "data": {"workflow_id": "mcp_flow", "parameters": {"steps": 11}},
+            }],
+        }))
+        prepared = self.structured(self.call("prepare_comfyui_run", {
+            "canvas_id": canvas["id"], "node_id": "comfy1",
+        }))
+        with mock.patch.object(self.services, "_start_comfy_job", return_value=True):
+            queued = self.structured(self.call("submit_comfyui_run", {
+                "token": prepared["token"], "snapshot": prepared["snapshot"],
+            }))
+        self.assertEqual(queued["status"], "queued")
+        refreshed = self.structured(self.call(
+            "get_job", {"job_id": queued["job_id"]}))
+        self.assertEqual(refreshed["provider"], "comfyui")
 
     def test_stdio_ignores_notifications_and_emits_one_line_per_response(self):
         source = io.StringIO("\n".join((

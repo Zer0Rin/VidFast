@@ -23,10 +23,11 @@ export function ConfirmRunDialog({
 }: ConfirmRunDialogProps) {
   const { prepared } = confirmation;
   const { summary } = prepared;
+  const isComfy = prepared.snapshot.kind === 'comfyui';
   return (
     <div className="dialog-backdrop" role="presentation">
       <section className="run-dialog" role="dialog" aria-modal="true" aria-labelledby="run-dialog-title">
-        <span>付费任务确认</span>
+        <span>{isComfy ? '本地任务确认' : '付费任务确认'}</span>
         <h2 id="run-dialog-title">确认本次生成快照</h2>
         <p className="run-dialog-model">{summary.model}</p>
         <dl>
@@ -61,7 +62,7 @@ export function ConfirmRunDialog({
         <div className="run-dialog-actions">
           <button type="button" disabled={submitting} onClick={onCancel}>返回修改</button>
           <button className="primary" type="button" disabled={submitting} onClick={onConfirm}>
-            {submitting ? '正在提交…' : '确认并生成'}
+            {submitting ? '正在提交…' : isComfy ? '确认并运行' : '确认并生成'}
           </button>
         </div>
       </section>

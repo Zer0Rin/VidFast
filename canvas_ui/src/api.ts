@@ -8,6 +8,7 @@ import type {
   CodexDeliveryResult,
   CodexRequest,
   CodexRequestMode,
+  ComfyWorkflowSummary,
   PendingResult,
   PreparedRun,
   Project,
@@ -301,6 +302,34 @@ export class CanvasApi {
     const response = await this.json<{ results: CodexDeliveryResult[] }>(
       `/api/canvas/codex/unattached${query}`);
     return response.results;
+  }
+
+  async listComfyWorkflows(): Promise<ComfyWorkflowSummary[]> {
+    const response = await this.json<{ workflows: ComfyWorkflowSummary[] }>(
+      '/api/canvas/comfyui/workflows');
+    return response.workflows;
+  }
+
+  async importComfyWorkflow(file: File): Promise<ComfyWorkflowSummary> {
+    const parsed = JSON.parse(await file.text()) as Record<string, unknown>;
+    let payload: Record<string, unknown> = parsed;
+    if (parsed.schema_version !== 1) {
+      const stem = file.name.replace(/\.json$/i, '');
+      const normalized = stem.normalize('NFKD').replace(/[^A-Za-z0-9_-]+/g, '_')
+        .replace(/^[_-]+|[_-]+$/g, '').slice(0, 100);
+      payload = {
+        id: normalized || `workflow_${Date.now()}`,
+        name: stem.trim().slice(0, 80) || 'ComfyUI 工作流',
+        prompt: parsed,
+      };
+    }
+    return this.json<ComfyWorkflowSummary>(
+      '/api/canvas/comfyui/workflows', 'POST', payload);
+  }
+
+  async configureComfyUI(baseUrls: string[]): Promise<{ base_urls: string[] }> {
+    return this.json<{ base_urls: string[] }>(
+      '/api/canvas/comfyui/config', 'PUT', { base_urls: baseUrls });
   }
 
   async prepareRun(canvasId: string, nodeId: string): Promise<PreparedRun> {

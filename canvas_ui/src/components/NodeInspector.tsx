@@ -1,5 +1,8 @@
+import { useState } from 'react';
+
 import type {
   CanvasNode,
+  ComfyWorkflowSummary,
   ModelDefinition,
   ModelParameter,
   ParameterValue,
@@ -9,6 +12,10 @@ import type {
 interface NodeInspectorProps {
   node: CanvasNode;
   models: ModelDefinition[];
+  comfyWorkflows?: ComfyWorkflowSummary[];
+  comfyBaseUrls?: string[];
+  onImportComfyWorkflow?: (file: File) => Promise<ComfyWorkflowSummary>;
+  onConfigureComfyUI?: (baseUrls: string[]) => Promise<string[]>;
   onUpdateNodeData: (nodeId: string, data: Record<string, unknown>) => void;
   onCopy: () => void;
   onDelete: () => void;
@@ -122,10 +129,16 @@ function GenerationFields({
 export function NodeInspector({
   node,
   models,
+  comfyWorkflows = [],
+  comfyBaseUrls = ['http://127.0.0.1:8188'],
+  onImportComfyWorkflow,
+  onConfigureComfyUI,
   onUpdateNodeData,
   onCopy,
   onDelete,
 }: NodeInspectorProps) {
+  const [workflowImportError, setWorkflowImportError] = useState<string | null>(null);
+  const [comfyConfigStatus, setComfyConfigStatus] = useState<string | null>(null);
   const labels = {
     asset: '素材', prompt: '提示词', llm: 'LLM',
     image_generation: '生图', video_generation: '视频生成',
@@ -179,14 +192,100 @@ export function NodeInspector({
       )}
       {node.type === 'comfyui' && (
         <>
-          <label>本地工作流 ID
-            <input
+          <label>本地工作流
+            <select
               value={node.data.workflow_id ?? ''}
-              placeholder="例如 upscale_portrait"
-              onChange={(event) => update({ workflow_id: event.target.value })}
-            />
+              onChange={(event) => {
+                const workflow = comfyWorkflows.find(
+                  (item) => item.id === event.target.value);
+                update({
+                  workflow_id: event.target.value,
+                  parameters: workflow ? Object.fromEntries(
+                    workflow.parameters.map((item) => [item.name, item.default])) : {},
+                });
+              }}
+            >
+              <option value="">请选择工作流</option>
+              {comfyWorkflows.map((workflow) => (
+                <option key={workflow.id} value={workflow.id}>
+                  {workflow.name} · {workflow.asset_count} 个素材输入
+                </option>
+              ))}
+            </select>
           </label>
-          <p>ComfyUI 只连接本机服务，运行前会显示工作流与参数摘要。</p>
+          {(() => {
+            const workflow = comfyWorkflows.find(
+              (item) => item.id === node.data.workflow_id);
+            if (!workflow) return null;
+            return (
+              <div className="parameter-stack" aria-label="ComfyUI 参数">
+                {workflow.parameters.map((parameter) => (
+                  parameter.type === 'boolean' ? (
+                    <label className="parameter-toggle" key={parameter.name}>
+                      <input type="checkbox"
+                        checked={Boolean(node.data.parameters[parameter.name] ?? parameter.default)}
+                        onChange={(event) => update({ parameters: {
+                          ...node.data.parameters, [parameter.name]: event.target.checked,
+                        } })} />
+                      <span>{parameter.name}</span>
+                    </label>
+                  ) : (
+                    <label key={parameter.name}>{parameter.name}
+                      <input
+                        type={parameter.type === 'text' ? 'text' : 'number'}
+                        step={parameter.type === 'integer' ? 1 : 'any'}
+                        min={parameter.min} max={parameter.max}
+                        value={String(node.data.parameters[parameter.name] ?? parameter.default)}
+                        onChange={(event) => update({ parameters: {
+                          ...node.data.parameters,
+                          [parameter.name]: parameter.type === 'text'
+                            ? event.target.value : Number(event.target.value),
+                        } })}
+                      />
+                    </label>
+                  )
+                ))}
+              </div>
+            );
+          })()}
+          {onImportComfyWorkflow && (
+            <label className="workflow-import-button">导入 ComfyUI API 工作流 JSON
+              <input type="file" accept="application/json,.json" onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                setWorkflowImportError(null);
+                void onImportComfyWorkflow(file).then((workflow) => update({
+                  workflow_id: workflow.id,
+                  parameters: Object.fromEntries(
+                    workflow.parameters.map((item) => [item.name, item.default])),
+                })).catch((error: unknown) => setWorkflowImportError(
+                  error instanceof Error ? error.message : '工作流导入失败'));
+                event.target.value = '';
+              }} />
+            </label>
+          )}
+          {workflowImportError && <p role="alert">{workflowImportError}</p>}
+          {onConfigureComfyUI && (
+            <form className="comfy-config-form" onSubmit={(event) => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              const baseUrls = String(form.get('base_urls') ?? '')
+                .split(/[\n,]+/).map((item) => item.trim()).filter(Boolean);
+              setComfyConfigStatus('正在保存…');
+              void onConfigureComfyUI(baseUrls).then((saved) => {
+                setComfyConfigStatus(`已保存 ${saved.length} 个本地地址`);
+              }).catch((error: unknown) => setComfyConfigStatus(
+                error instanceof Error ? error.message : 'ComfyUI 配置保存失败'));
+            }}>
+              <label>本地 ComfyUI 地址（每行一个）
+                <textarea name="base_urls" rows={3}
+                  defaultValue={comfyBaseUrls.join('\n')} />
+              </label>
+              <button type="submit">保存地址</button>
+            </form>
+          )}
+          {comfyConfigStatus && <p role="status">{comfyConfigStatus}</p>}
+          <p>接受 ComfyUI 的 API 格式导出；运行前会显示工作流、参数与素材摘要。</p>
         </>
       )}
       {node.type === 'group' && (

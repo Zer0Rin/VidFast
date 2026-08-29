@@ -58,6 +58,7 @@ from vidfast_canvas_assets import (
 from vidfast_canvas_service import CanvasRunService, CanvasServiceError
 from vidfast_canvas_graph import CanvasGraphService
 from vidfast_codex_mailbox import CodexMailbox, CodexMailboxError
+from vidfast_comfyui import ComfyUIError, ComfyUIService
 
 
 KIND_NAMES = {"image": "图片", "video": "视频", "audio": "音频"}
@@ -343,7 +344,7 @@ class WebUIApp:
                  capability_store=None, probe_factory=None,
                  canvas_store=None, canvas_asset_store=None,
                  canvas_service=None, canvas_graph_service=None,
-                 codex_mailbox=None):
+                 codex_mailbox=None, comfyui_service=None):
         root = Path(__file__).resolve().parent
         self.web_root = Path(web_root or root / "webui").resolve()
         self.output_root = Path(output_root or root / "output" / "vidfast_webui").resolve()
@@ -386,6 +387,9 @@ class WebUIApp:
             self.codex_mailbox = codex_mailbox or CodexMailbox(
                 canvas_root, self.canvas_store, self.canvas_asset_store)
             self.codex_mailbox.recover_ready_deliveries()
+            self.comfyui_service = comfyui_service or ComfyUIService(
+                canvas_root, self.canvas_store, self.canvas_asset_store,
+                self.history)
         except Exception:
             self.release_instance_lock()
             raise
@@ -419,7 +423,7 @@ class WebUIApp:
                        if error.latest is not None else None)
             return WebUIError(error.code, str(error), error.status, details)
         if isinstance(error, (CanvasAssetError, CanvasServiceError,
-                              CodexMailboxError)):
+                              CodexMailboxError, ComfyUIError)):
             details = None
             latest = getattr(error, "latest", None)
             if latest is not None:
@@ -451,6 +455,10 @@ class WebUIApp:
                 "codex_unattached": self.canvas_call(
                     self.codex_mailbox.list_unattached),
                 "jobs": self.list_jobs(),
+                "comfyui_workflows": self.canvas_call(
+                    self.comfyui_service.list_workflows),
+                "comfyui_config": self.canvas_call(
+                    self.comfyui_service.get_config),
                 "warning": self.history_warning,
             })
         return result
@@ -497,7 +505,29 @@ class WebUIApp:
                 "validation_error", "素材上传需要 project_id 和 file")
         return project_id, uploaded
 
+    def prepare_canvas_run(self, canvas_id, node_id, session_id):
+        canvas = self.canvas_call(self.canvas_store.get_canvas, canvas_id)
+        node = next((item for item in canvas["nodes"]
+                     if item["id"] == node_id), None)
+        if node is not None and node.get("type") == "comfyui":
+            return self.canvas_call(
+                self.comfyui_service.prepare_run,
+                canvas_id, node_id, session_id)
+        return self.canvas_call(
+            self.canvas_service.prepare_run, canvas_id, node_id, session_id)
+
     def submit_canvas_run(self, token, snapshot, session_id):
+        if isinstance(snapshot, dict) and snapshot.get("kind") == "comfyui":
+            result = self.canvas_call(
+                self.comfyui_service.submit_run,
+                token, snapshot, session_id)
+            record = self.history.get(result["job_id"])
+            if record:
+                self.jobs.put(result["job_id"], record)
+            self._start_worker(
+                result["job_id"],
+                lambda: self.comfyui_service.execute(result["job_id"]))
+            return result
         consumed = self.canvas_call(
             self.canvas_service.consume_run, token, snapshot, session_id)
         asset_paths = {}
@@ -1378,7 +1408,14 @@ class WebUIApp:
 
     def resume_jobs(self):
         started = []
+        for job_id in self.comfyui_service.resumable_jobs():
+            if self._start_worker(
+                    job_id, lambda job_id=job_id:
+                    self.comfyui_service.execute(job_id)):
+                started.append(job_id)
         for record in self.history.list():
+            if self.comfyui_service.has_run(record["id"]):
+                continue
             if (record.get("status") in ("running", "downloading")
                     and (record.get("task_id") or record.get("source_url"))):
                 if self._start_recovery(record["id"]):
@@ -1403,6 +1440,11 @@ class WebUIApp:
         record = self.history.get(job_id)
         if record is None:
             raise WebUIError("not_found", "任务不存在", 404)
+        if self.comfyui_service.has_run(job_id):
+            self.history.update(job_id, status="running", error=None)
+            self._start_worker(
+                job_id, lambda: self.comfyui_service.execute(job_id))
+            return self.public_job(job_id)
         if not (record.get("task_id") or record.get("source_url")):
             raise WebUIError("not_recoverable", "任务没有可恢复的平台任务 ID 或视频地址")
         self._update_job(job_id, status="running", error=None)
@@ -1410,7 +1452,7 @@ class WebUIApp:
         return self.public_job(job_id)
 
     def public_job(self, job_id):
-        record = self.jobs.get(job_id) or self.history.get(job_id)
+        record = self.history.get(job_id) or self.jobs.get(job_id)
         if record is None:
             raise WebUIError("not_found", "任务不存在", 404)
         public = self.history.public_record(job_id, record)
@@ -1707,6 +1749,18 @@ def _handler_for(app):
                 self._send_json(200, {"results": app.canvas_call(
                     app.codex_mailbox.list_unattached, canvas_id[0] or None)})
                 return True
+            if path == "/api/canvas/comfyui/workflows":
+                if parameters:
+                    raise WebUIError("validation_error", "工作流列表不接受查询参数")
+                self._send_json(200, {"workflows": app.canvas_call(
+                    app.comfyui_service.list_workflows)})
+                return True
+            if path == "/api/canvas/comfyui/config":
+                if parameters:
+                    raise WebUIError("validation_error", "ComfyUI 配置不接受查询参数")
+                self._send_json(200, app.canvas_call(
+                    app.comfyui_service.get_config))
+                return True
             match = re.fullmatch(
                 r"/api/canvas/codex/requests/([^/]+)/([^/]+)", path)
             if match:
@@ -1770,6 +1824,20 @@ def _handler_for(app):
                     payload["canvas_id"], payload["node_ids"], payload["mode"],
                     payload["base_revision"], payload.get("composer")))
                 return True
+            if path == "/api/canvas/comfyui/workflows":
+                payload = self._json_object(maximum=4 * 1024 * 1024)
+                if payload.get("schema_version") == 1:
+                    result = app.canvas_call(
+                        app.comfyui_service.register_workflow, payload)
+                elif set(payload) == {"id", "name", "prompt"}:
+                    result = app.canvas_call(
+                        app.comfyui_service.import_prompt,
+                        payload["id"], payload["name"], payload["prompt"])
+                else:
+                    raise WebUIError(
+                        "validation_error", "工作流导入请求字段无效")
+                self._send_json(201, result)
+                return True
             match = re.fullmatch(
                 r"/api/canvas/codex/requests/([^/]+)/([^/]+)/(claim|cancel|fail|publish)",
                 path)
@@ -1800,7 +1868,7 @@ def _handler_for(app):
                     raise WebUIError(
                         "validation_error", "预检请求字段无效")
                 self._send_json(200, app.canvas_call(
-                    app.canvas_service.prepare_run,
+                    app.prepare_canvas_run,
                     payload["canvas_id"], payload["node_id"],
                     app.session_token))
                 return True
@@ -1921,6 +1989,13 @@ def _handler_for(app):
         def _handle_canvas_put(self, path):
             if not path.startswith("/api/canvas/"):
                 return False
+            if path == "/api/canvas/comfyui/config":
+                payload = self._json_object()
+                if set(payload) != {"base_urls"}:
+                    raise WebUIError("validation_error", "ComfyUI 配置字段无效")
+                self._send_json(200, app.canvas_call(
+                    app.comfyui_service.configure, payload["base_urls"]))
+                return True
             match = re.fullmatch(r"/api/canvas/projects/([^/]+)", path)
             if match:
                 payload = self._json_object()

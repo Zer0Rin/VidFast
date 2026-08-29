@@ -96,6 +96,18 @@ class PersistentTaskStoreTests(unittest.TestCase):
         quick = self.store.put("j2", {"source": "quick"})
         self.assertEqual(quick["source"], "quick")
 
+    def test_comfyui_job_fields_are_closed_and_persisted(self):
+        record = self.store.put("j1", {
+            "status": "succeeded", "provider": "comfyui",
+            "workflow_id": "upscale_portrait",
+            "result_asset_ids": ["asset1", "../bad", "asset2"],
+            "attached": True,
+        })
+        self.assertEqual(record["provider"], "comfyui")
+        self.assertEqual(record["workflow_id"], "upscale_portrait")
+        self.assertEqual(record["result_asset_ids"], ["asset1", "asset2"])
+        self.assertIs(record["attached"], True)
+
     def test_public_record_and_disk_defensively_sanitize_allowed_fields(self):
         signed = "https://vod.example/result.mp4?token=signed-secret#player"
         record = {

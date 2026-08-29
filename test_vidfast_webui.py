@@ -920,6 +920,8 @@ class CanvasHTTPTests(unittest.TestCase):
             ("POST", "/api/canvas/codex/requests/c1/r1/fail"),
             ("POST", "/api/canvas/codex/requests/c1/r1/cancel"),
             ("POST", "/api/canvas/codex/requests/c1/r1/publish"),
+            ("POST", "/api/canvas/comfyui/workflows"),
+            ("PUT", "/api/canvas/comfyui/config"),
             ("POST", "/api/canvas/runs/prepare"),
             ("POST", "/api/canvas/runs/submit"),
             ("POST", "/api/canvas/canvases/c1/results"),
@@ -1179,6 +1181,60 @@ class CanvasHTTPTests(unittest.TestCase):
             "POST", f"/api/canvas/canvases/{canvas_id}/results",
             {"base_revision": canvas["revision"], "run_id": run_id})
         self.assertEqual((status, repeated["created"]), (200, False))
+
+    def test_comfyui_workflow_import_prepare_and_submit_routes(self):
+        workflow = {
+            "schema_version": 1, "id": "local_test", "name": "本地测试",
+            "prompt": {
+                "4": {"class_type": "KSampler", "inputs": {"steps": 20}},
+                "9": {"class_type": "SaveImage", "inputs": {"images": ["4", 0]}},
+            },
+            "bindings": {
+                "steps": {"node_id": "4", "input": "steps", "type": "integer",
+                          "min": 1, "max": 50},
+            },
+        }
+        status, _, imported = self.json_request(
+            "POST", "/api/canvas/comfyui/workflows", workflow)
+        self.assertEqual((status, imported["id"]), (201, "local_test"))
+        status, _, listing = self.json_request(
+            "GET", "/api/canvas/comfyui/workflows")
+        self.assertEqual((status, listing["workflows"][0]["name"]),
+                         (200, "本地测试"))
+        status, _, configured = self.json_request(
+            "PUT", "/api/canvas/comfyui/config", {
+                "base_urls": ["http://127.0.0.1:8188", "http://localhost:8189/"],
+            })
+        self.assertEqual((status, configured["base_urls"]), (200, [
+            "http://127.0.0.1:8188", "http://localhost:8189",
+        ]))
+
+        status, _, canvas = self.json_request(
+            "POST", "/api/canvas/canvases",
+            {"project_id": "default", "title": "Comfy Run"})
+        document = {
+            "title": "Comfy Run", "composer": None,
+            "nodes": [{
+                "id": "comfy1", "type": "comfyui",
+                "position": {"x": 0, "y": 0},
+                "data": {"workflow_id": "local_test", "parameters": {"steps": 14}},
+            }],
+            "edges": [], "viewport": {"x": 0, "y": 0, "zoom": 1},
+        }
+        status, _, canvas = self.json_request(
+            "PUT", f"/api/canvas/canvases/{canvas['id']}",
+            {"base_revision": 0, "document": document})
+        self.assertEqual(status, 200)
+        status, _, prepared = self.json_request(
+            "POST", "/api/canvas/runs/prepare",
+            {"canvas_id": canvas["id"], "node_id": "comfy1"})
+        self.assertEqual((status, prepared["snapshot"]["kind"]), (200, "comfyui"))
+        status, _, submitted = self.json_request(
+            "POST", "/api/canvas/runs/submit",
+            {"token": prepared["token"], "snapshot": prepared["snapshot"]})
+        self.assertEqual((status, submitted["status"]), (202, "queued"))
+        self.assertEqual(
+            self.app.history.get(submitted["job_id"])["provider"], "comfyui")
 
     def test_oversized_asset_upload_is_rejected_before_body_read_or_persist(self):
         connection = http.client.HTTPConnection(

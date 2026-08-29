@@ -22,6 +22,7 @@ PUBLIC_FIELDS = (
     "save_name", "generate_audio", "enhance_prompt", "watermark", "base_url",
     "media_reports", "cleanup_warning",
     "source", "canvas_id", "node_id", "run_id",
+    "provider", "workflow_id", "result_asset_ids", "attached",
 )
 ASSET_FIELDS = ("label", "kind", "name")
 MEDIA_INFO_FIELDS = ("format", "bytes", "width", "height", "has_alpha")
@@ -168,6 +169,21 @@ class PersistentTaskStore:
             elif key in _BOOLEAN_FIELDS:
                 value = source[key]
                 result[key] = value if type(value) is bool else None
+            elif key == "attached":
+                value = source[key]
+                result[key] = value if type(value) is bool else None
+            elif key in {"provider", "workflow_id"}:
+                value = source[key]
+                result[key] = (
+                    value if isinstance(value, str) and
+                    _PROVENANCE_ID_RE.fullmatch(value) is not None else None)
+            elif key == "result_asset_ids":
+                value = source[key]
+                result[key] = [
+                    item for item in value[:64]
+                    if isinstance(item, str) and
+                    _PROVENANCE_ID_RE.fullmatch(item) is not None
+                ] if isinstance(value, list) else []
             elif key == "source":
                 value = source[key]
                 result[key] = value if value in {"quick", "canvas"} else None

@@ -86,11 +86,11 @@ python3 vidfast_webui.py --no-browser
 python3 vidfast_webui.py
 ```
 
-画布支持项目与多画布管理、图片/视频/音频素材、提示词节点、视频生成节点，以及生成完成后的结果节点。连线只描述输入关系，绝不会自动运行；每一次视频生成都会先由服务端重新校验当前画布并生成参数、素材与费用摘要，只有点击“确认并生成”后才创建任务。
+画布支持项目与多画布管理、图片/视频/音频素材、提示词、LLM、生图、视频、本地 ComfyUI、分组、循环和结果节点。连线只描述输入关系，绝不会自动运行；每一次视频生成都会先由服务端重新校验当前画布并生成参数、素材与费用摘要，只有点击“确认并生成”后才创建付费任务。LLM 与生图节点创建 Codex 本地待办，不经过 VidFast 反向代理。
 
 导入素材会复制到 `output/vidfast_webui/canvas/` 下的受管目录。画布文档只保存受管素材 ID，不保存原始绝对路径、文件字节、临时对象 URL 或确认令牌。任务仍统一显示在全局任务栏中，并沿用快速生成的持久化、恢复查询和本地视频下载机制。
 
-仓库中的 `画布/` 不是运行依赖，也不是迁移源；原生画布由 `canvas_ui/` 构建并随 Python WebUI 从 `webui/canvas/` 提供。
+仓库中的 `画布/` 不是运行依赖；新画布参考了其中有效的本地 ComfyUI 协议与交互经验，但由 `canvas_ui/` 和独立 Python 服务重新实现，并随 WebUI 从 `webui/canvas/` 提供。
 
 #### 让 Codex 通过本地 MCP 处理画布
 
@@ -109,6 +109,12 @@ args = [
 ```
 
 网页点击“交给 Codex”后只会创建本地待办。回到绑定的 Codex 任务输入“处理待办”，Codex 可通过 `list_pending_requests` 读取冻结内容，通过返回的 `delivery_relative_path` 写入 `manifest.json`、`result.md` 和媒体文件，最后创建 `READY` 并调用 `publish_delivery`。只有发布验收通过后，结果才会进入素材库并显示在画布中。
+
+#### 本地 ComfyUI
+
+在画布中创建 ComfyUI 节点后，可直接导入 ComfyUI 的“API 格式”工作流 JSON。VidFast 会识别可编辑的文本、整数、小数、布尔参数以及图片、视频、音频输入；选择工作流后，这些参数会显示在节点检查器中。检查器底部可以配置 1–8 个本机 HTTP 地址，默认是 `http://127.0.0.1:8188`，不接受远程地址。
+
+运行时会先显示工作流、参数和受管素材摘要。确认后 VidFast 依次调用本机 ComfyUI 的 `/upload/image`、`/prompt`、`/history/{prompt_id}` 和 `/view`，把每个媒体输出导入项目素材库并追加独立结果节点。`prompt_id` 会先落盘再开始轮询；VidFast 重启后会继续查询同一任务，不会重复提交工作流。RunningHub 不在本轮实现范围内。
 
 画布前端开发需要 Node.js 22.12 或更高版本：
 

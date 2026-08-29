@@ -218,6 +218,26 @@ export interface PublicJob {
   canvas_id?: string | null;
   node_id?: string | null;
   run_id?: string | null;
+  provider?: string | null;
+  workflow_id?: string | null;
+  result_asset_ids?: string[];
+  attached?: boolean | null;
+}
+
+export interface ComfyWorkflowParameter {
+  name: string;
+  type: 'text' | 'integer' | 'number' | 'boolean';
+  default: ParameterValue;
+  min?: number;
+  max?: number;
+}
+
+export interface ComfyWorkflowSummary {
+  id: string;
+  name: string;
+  parameter_count: number;
+  asset_count: number;
+  parameters: ComfyWorkflowParameter[];
 }
 
 export interface RunSnapshotAsset {
@@ -232,6 +252,7 @@ export interface RunSnapshotAsset {
 
 export interface RunSnapshot {
   schema_version: 1;
+  kind?: 'comfyui';
   canvas_id: string;
   node_id: string;
   run_id: string;
@@ -292,6 +313,8 @@ export interface CanvasBootstrap {
   codex_requests?: CodexRequest[];
   codex_unattached?: CodexDeliveryResult[];
   jobs?: PublicJob[];
+  comfyui_workflows?: ComfyWorkflowSummary[];
+  comfyui_config?: { base_urls: string[] };
   warning?: string | null;
 }
 

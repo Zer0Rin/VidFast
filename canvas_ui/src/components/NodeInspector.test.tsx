@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import registry from '../../../model_registry.json';
-import type { ModelDefinition, VideoGenerationNode } from '../types';
+import type { ComfyUINode, ModelDefinition, VideoGenerationNode } from '../types';
 import { NodeInspector } from './NodeInspector';
 
 const registeredModels = registry.models as unknown as ModelDefinition[];
@@ -83,5 +83,34 @@ describe('NodeInspector', () => {
         (h3?.parameters ?? []).map((parameter) => [parameter.name, parameter.default])),
     });
     expect(update.mock.calls[0]?.[1].parameters).not.toHaveProperty('watermark');
+  });
+
+  it('selects an imported ComfyUI workflow and edits inferred parameters', () => {
+    const update = vi.fn();
+    const node: ComfyUINode = {
+      id: 'comfy-1', type: 'comfyui', position: { x: 0, y: 0 },
+      data: { parameters: {} },
+    };
+    render(<NodeInspector
+      node={node}
+      models={registeredModels}
+      comfyWorkflows={[{
+        id: 'upscale', name: '高清放大', parameter_count: 2, asset_count: 1,
+        parameters: [
+          { name: '4_steps', type: 'integer', default: 20, min: 1, max: 50 },
+          { name: '5_tiled', type: 'boolean', default: false },
+        ],
+      }]}
+      onUpdateNodeData={update}
+      onCopy={vi.fn()}
+      onDelete={vi.fn()}
+    />);
+
+    fireEvent.change(screen.getByRole('combobox', { name: '本地工作流' }), {
+      target: { value: 'upscale' },
+    });
+    expect(update).toHaveBeenCalledWith('comfy-1', {
+      workflow_id: 'upscale', parameters: { '4_steps': 20, '5_tiled': false },
+    });
   });
 });

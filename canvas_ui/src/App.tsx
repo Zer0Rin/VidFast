@@ -953,6 +953,30 @@ export function App() {
               <NodeInspector
                 node={selectedNode}
                 models={bootstrap?.models ?? []}
+                comfyWorkflows={bootstrap?.comfyui_workflows ?? []}
+                comfyBaseUrls={bootstrap?.comfyui_config?.base_urls ?? [
+                  'http://127.0.0.1:8188',
+                ]}
+                onImportComfyWorkflow={async (file) => {
+                  const api = apiRef.current;
+                  if (!api) throw new Error('画布服务尚未就绪');
+                  const workflow = await api.importComfyWorkflow(file);
+                  setBootstrap((value) => value ? {
+                    ...value,
+                    comfyui_workflows: [workflow, ...(value.comfyui_workflows ?? [])
+                      .filter((item) => item.id !== workflow.id)],
+                  } : value);
+                  return workflow;
+                }}
+                onConfigureComfyUI={async (baseUrls) => {
+                  const api = apiRef.current;
+                  if (!api) throw new Error('画布服务尚未就绪');
+                  const config = await api.configureComfyUI(baseUrls);
+                  setBootstrap((value) => value ? {
+                    ...value, comfyui_config: config,
+                  } : value);
+                  return config.base_urls;
+                }}
                 onUpdateNodeData={(nodeId, data) => dispatch({
                   type: 'update-node-data', nodeId, data,
                 })}
