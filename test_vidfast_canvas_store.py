@@ -51,6 +51,33 @@ class CanvasStoreTests(unittest.TestCase):
             0o600,
         )
 
+    def test_asset_kind_round_trips_for_typed_canvas_connections(self):
+        canvas = self.store.create_canvas("default", "素材类型")
+        saved = self.store.save_canvas(canvas["id"], 0, {
+            "title": "素材类型",
+            "nodes": [{
+                "id": "asset-1",
+                "type": "asset",
+                "position": {"x": 0, "y": 0},
+                "data": {
+                    "asset_id": "managed-1",
+                    "display_name": "参考图.png",
+                    "kind": "image",
+                },
+            }],
+            "edges": [],
+            "viewport": {"x": 0, "y": 0, "zoom": 1},
+        })
+
+        self.assertEqual(saved["nodes"][0]["data"]["kind"], "image")
+
+        invalid = dict(EMPTY_DOCUMENT, nodes=[{
+            "id": "asset-2", "type": "asset", "position": {"x": 0, "y": 0},
+            "data": {"asset_id": "managed-2", "kind": "document"},
+        }])
+        with self.assertRaisesRegex(CanvasStoreError, "素材类型"):
+            self.store.save_canvas(canvas["id"], 1, invalid)
+
     def test_stale_revision_returns_latest_without_overwrite(self):
         canvas = self.store.create_canvas("default", "A")
         remote = dict(EMPTY_DOCUMENT, title="remote")

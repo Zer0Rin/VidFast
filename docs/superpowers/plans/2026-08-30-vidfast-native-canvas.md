@@ -675,23 +675,23 @@ git commit -m "feat: edit and persist canvas graphs"
 - Consumes: bootstrap models, Canvas asset API, selected node, and reducer actions.
 - Produces: drag/drop managed asset nodes and registry-rendered generation parameters.
 
-- [ ] **Step 1: Write failing inspector tests**
+- [x] **Step 1: Write failing inspector tests**
 
 Render a generation node with the real public Seedance model definition. Assert integer, select, boolean, text, and textarea registry parameter types render the corresponding controls; changing a value dispatches `updateNodeData` with the stable parameter name. Assert switching to H3 replaces unsupported parameters rather than carrying them forward.
 
-- [ ] **Step 2: Implement registry-driven controls**
+- [x] **Step 2: Implement registry-driven controls**
 
 Render only fields present in `bootstrap.models[].parameters`. Apply defaults when a generation node is created. Do not encode literal duration, resolution, aspect ratio, watermark, audio, or enhancement options in React components. Display asset input limits from the selected model, but rely on the prepare endpoint for final enforcement.
 
-- [ ] **Step 3: Write failing importer tests**
+- [x] **Step 3: Write failing importer tests**
 
 Drop one image and one video. Mock two successful uploads and assert two asset nodes are created with server asset IDs and safe content URLs, while `File.path`, local absolute paths, and file bytes are absent from reducer state. Mock MIME mismatch/413 and assert no node is created and the server message appears.
 
-- [ ] **Step 4: Implement import and previews**
+- [x] **Step 4: Implement import and previews**
 
 Support file input plus drag/drop. Upload sequentially to keep error attribution clear. Position new nodes around the drop point using React Flow's `screenToFlowPosition`. Use only `/api/canvas/assets/<id>/content` for image/video/audio previews. Revoke all local object URLs immediately after upload; no object URL enters persistence.
 
-- [ ] **Step 5: Run tests, rebuild, and commit**
+- [x] **Step 5: Run tests, rebuild, and commit**
 
 Run: `cd canvas_ui && npm test && npm run build`
 

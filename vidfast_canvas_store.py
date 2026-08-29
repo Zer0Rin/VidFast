@@ -20,7 +20,7 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 MODEL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 NODE_TYPES = {"asset", "prompt", "video_generation", "result"}
 NODE_DATA_FIELDS = {
-    "asset": {"asset_id", "display_name"},
+    "asset": {"asset_id", "display_name", "kind"},
     "prompt": {"text"},
     "video_generation": {
         "model_id", "parameters", "save_name", "run_id", "task_id", "status",
@@ -462,6 +462,10 @@ class CanvasStore:
                 if not isinstance(data["display_name"], str):
                     raise CanvasStoreError("invalid_canvas", "素材显示名必须是文本")
                 safe["display_name"] = sanitize_text(data["display_name"], 255)
+            if "kind" in data:
+                if data["kind"] not in {"image", "video", "audio"}:
+                    raise CanvasStoreError("invalid_canvas", "素材类型无效")
+                safe["kind"] = data["kind"]
         elif node_type == "prompt":
             if "text" in data:
                 if not isinstance(data["text"], str):

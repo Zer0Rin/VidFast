@@ -9,6 +9,7 @@ import {
   ReactFlowProvider,
   useEdgesState,
   useNodesState,
+  useReactFlow,
   type Connection,
   type EdgeChange,
   type NodeChange,
@@ -17,7 +18,8 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import '@xyflow/react/dist/style.css';
 
-import type { CanvasEdge, CanvasNode, CanvasRecord } from '../types';
+import type { AssetRecord, CanvasEdge, CanvasNode, CanvasRecord } from '../types';
+import { AssetImporter } from '../components/AssetImporter';
 import { AssetNode } from '../nodes/AssetNode';
 import { PromptNode } from '../nodes/PromptNode';
 import { ResultNode } from '../nodes/ResultNode';
@@ -45,6 +47,7 @@ interface CanvasWorkspaceProps {
   canRedo: boolean;
   onAddPrompt: () => void;
   onAddGeneration: () => void;
+  onImportAsset: (projectId: string, file: File) => Promise<AssetRecord>;
 }
 
 function Editor({
@@ -57,11 +60,13 @@ function Editor({
   canRedo,
   onAddPrompt,
   onAddGeneration,
+  onImportAsset,
 }: CanvasWorkspaceProps) {
   const [nodes, setNodes] = useNodesState<CanvasNode>(canvas.nodes);
   const [edges, setEdges] = useEdgesState<CanvasEdge>(canvas.edges);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const dragBase = useRef<CanvasRecord | null>(null);
+  const { screenToFlowPosition } = useReactFlow<CanvasNode, CanvasEdge>();
 
   useEffect(() => {
     setNodes(canvas.nodes);
@@ -147,6 +152,16 @@ function Editor({
         </div>
       </div>
       {connectionError && <p className="connection-error" role="alert">{connectionError}</p>}
+      <AssetImporter
+        projectId={canvas.project_id}
+        upload={onImportAsset}
+        toCanvasPosition={screenToFlowPosition}
+        onCreateNode={(node) => {
+          const next = [...nodes, node];
+          setNodes(next);
+          publish(next, edges, true);
+        }}
+      />
       <ReactFlow<CanvasNode, CanvasEdge>
         nodes={nodes}
         edges={edges}

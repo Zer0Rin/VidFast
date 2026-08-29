@@ -2,6 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { CanvasApi, CanvasApiError } from './api';
 import { ConflictDialog } from './components/ConflictDialog';
+import { NodeInspector } from './components/NodeInspector';
 import { ProjectBrowser } from './components/ProjectBrowser';
 import { CanvasWorkspace } from './editor/CanvasWorkspace';
 import { createAutosaver, type Autosaver } from './state/autosave';
@@ -9,9 +10,7 @@ import { canvasReducer, initialCanvasState } from './state/canvasReducer';
 import type {
   CanvasBootstrap,
   CanvasDocument,
-  CanvasNode,
   CanvasRecord,
-  ModelDefinition,
 } from './types';
 
 function documentOf(canvas: CanvasRecord): CanvasDocument {
@@ -369,6 +368,17 @@ export function App() {
                 canRedo={canvasState.future.length > 0}
                 onAddPrompt={addPrompt}
                 onAddGeneration={addGeneration}
+                onImportAsset={async (projectId, file) => {
+                  const api = apiRef.current;
+                  if (!api) throw new Error('画布服务尚未就绪');
+                  const asset = await api.uploadAsset(projectId, file);
+                  setBootstrap((value) => value ? {
+                    ...value,
+                    assets: [asset, ...(value.assets ?? []).filter(
+                      (item) => item.id !== asset.id)],
+                  } : value);
+                  return asset;
+                }}
               />
             ) : (
               <div className="canvas-surface">
@@ -384,11 +394,11 @@ export function App() {
           <aside className="inspector-rail" aria-label="节点检查器">
             <span className="inspector-kicker">检查器</span>
             {selectedNode ? (
-              <NodeSummary
+              <NodeInspector
                 node={selectedNode}
                 models={bootstrap?.models ?? []}
-                onUpdate={(data) => dispatch({
-                  type: 'update-node-data', nodeId: selectedNode.id, data,
+                onUpdateNodeData={(nodeId, data) => dispatch({
+                  type: 'update-node-data', nodeId, data,
                 })}
                 onCopy={() => dispatch({
                   type: 'copy-node', nodeId: selectedNode.id,
@@ -418,40 +428,6 @@ export function App() {
           onSaveCopy={() => void saveConflictCopy()}
         />
       )}
-    </div>
-  );
-}
-
-interface NodeSummaryProps {
-  node: CanvasNode;
-  models: ModelDefinition[];
-  onUpdate: (data: Record<string, unknown>) => void;
-  onCopy: () => void;
-  onDelete: () => void;
-}
-
-function NodeSummary({ node, models, onUpdate, onCopy, onDelete }: NodeSummaryProps) {
-  const label = node.type === 'video_generation'
-    ? '视频生成'
-    : node.type === 'prompt' ? '提示词' : node.type === 'asset' ? '素材' : '结果';
-  return (
-    <div className="node-summary">
-      <h2>{label}</h2>
-      <code>{node.id}</code>
-      {node.type === 'prompt' && (
-        <label>镜头描述<textarea value={node.data.text} onChange={(event) => onUpdate({ text: event.target.value })} rows={8} /></label>
-      )}
-      {node.type === 'video_generation' && (
-        <label>模型<select value={node.data.model_id} onChange={(event) => onUpdate({ model_id: event.target.value })}>
-          {models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
-        </select></label>
-      )}
-      {node.type === 'asset' && <p>{node.data.display_name ?? node.data.asset_id}</p>}
-      {node.type === 'result' && <p>运行 {node.data.run_id}<br />任务 {node.data.task_id}</p>}
-      <div className="inspector-actions">
-        {node.type !== 'result' && <button type="button" onClick={onCopy}>创建副本</button>}
-        <button className="danger" type="button" onClick={onDelete}>删除节点</button>
-      </div>
     </div>
   );
 }
