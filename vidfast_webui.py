@@ -3,6 +3,7 @@
 """VidFast 视频客户端的本地 WebUI 服务。"""
 
 import argparse
+import copy
 import fcntl
 import ipaddress
 import inspect
@@ -855,7 +856,7 @@ class WebUIApp:
 
         assets_by_id = {
             item["field_id"]: item for item in normalized["assets"]}
-        descriptors = []
+        source_paths = {}
         for field_id, uploaded in files.items():
             asset = assets_by_id[field_id]
             extension = Path(asset["name"]).suffix.lower()
@@ -870,8 +871,71 @@ class WebUIApp:
                     "validation_error",
                     f"{asset['label']} 的上传文件名与素材描述不一致")
             destination = Path(upload_dir) / (
-                f"{secrets.token_hex(12)}{extension}")
-            destination.write_bytes(uploaded["data"])
+                f"upload-{secrets.token_hex(12)}{extension}")
+            descriptor = os.open(
+                destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(uploaded["data"])
+                output.flush()
+                os.fsync(output.fileno())
+            source_paths[field_id] = destination
+
+        return self._prepare_media_paths(
+            normalized, source_paths, upload_dir, task_base_url)
+
+    def _prepare_media_paths(self, normalized, source_paths, upload_dir,
+                             task_base_url):
+        expected = {asset["field_id"] for asset in normalized["assets"]}
+        received = set(source_paths) if isinstance(source_paths, dict) else set()
+        unknown = sorted(received - expected)
+        missing = sorted(expected - received)
+        if unknown:
+            raise WebUIError(
+                "validation_error", f"未知素材路径字段: {', '.join(unknown)}")
+        if missing:
+            raise WebUIError(
+                "validation_error",
+                f"素材与路径不匹配，缺少: {', '.join(missing)}")
+
+        upload_dir = Path(upload_dir)
+        descriptors = []
+        for asset in normalized["assets"]:
+            field_id = asset["field_id"]
+            extension = Path(asset["name"]).suffix.lower()
+            rule = self._file_rule(normalized["model"], asset["kind"])
+            if extension not in rule["extensions"]:
+                raise WebUIError(
+                    "validation_error",
+                    f"{asset['label']} 的文件扩展名不受支持")
+            source = Path(source_paths[field_id])
+            if source.is_symlink() or not source.is_file():
+                raise WebUIError(
+                    "media_invalid", f"{asset['label']} 的受管素材不存在")
+            if source.suffix.lower() != extension:
+                raise WebUIError(
+                    "validation_error",
+                    f"{asset['label']} 的受管文件扩展名不一致")
+            destination = upload_dir / (
+                f"source-{secrets.token_hex(12)}{extension}")
+            try:
+                descriptor = os.open(
+                    destination,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                    0o600,
+                )
+                with source.open("rb") as input_file, os.fdopen(
+                        descriptor, "wb") as output_file:
+                    shutil.copyfileobj(input_file, output_file)
+                    output_file.flush()
+                    os.fsync(output_file.fileno())
+                os.chmod(destination, 0o600)
+            except OSError as exc:
+                try:
+                    destination.unlink()
+                except OSError:
+                    pass
+                raise WebUIError(
+                    "media_invalid", f"无法复制{asset['label']}") from exc
             descriptors.append({
                 "key": field_id,
                 "kind": asset["kind"],
@@ -898,6 +962,57 @@ class WebUIApp:
             for report in reports
         ]
         return prepared_paths, public_reports
+
+    def _normalize_canvas_request(self, request_data):
+        if not isinstance(request_data, dict):
+            raise WebUIError("validation_error", "画布生成请求必须是对象")
+        model_id = request_data.get("model")
+        try:
+            model = self.registry.get(model_id)
+        except RegistryError as exc:
+            raise WebUIError("validation_error", str(exc)) from exc
+        parameter_names = {
+            definition["name"] for definition in model["parameters"]}
+        tolerated_normalized = {
+            "groups", "duration", "resolution", "aspect_ratio",
+            "generate_audio", "watermark", "enhance_prompt",
+        }
+        allowed = {
+            "model", "prompt", "assets", "save_name",
+            "confirm_extra_image_cost",
+        } | parameter_names | tolerated_normalized
+        unknown = sorted(set(request_data) - allowed)
+        if unknown:
+            raise WebUIError(
+                "validation_error", f"{unknown[0]} 参数不支持")
+        payload = {
+            "model": model_id,
+            "prompt": request_data.get("prompt"),
+            "assets": copy.deepcopy(request_data.get("assets")),
+            "save_name": request_data.get("save_name"),
+            # A canvas request reaches this method only after the server-side
+            # single-use paid confirmation has been consumed.
+            "confirm_extra_image_cost": True,
+        }
+        for name in parameter_names:
+            if name in request_data:
+                payload[name] = copy.deepcopy(request_data[name])
+        return validate_job_request(payload, registry=self.registry)
+
+    def start_canvas_job(self, request_data, asset_paths, provenance):
+        normalized = self._normalize_canvas_request(request_data)
+        task_base_url = self.current_base_url()
+        upload_dir = Path(tempfile.mkdtemp(prefix="vidfast-canvas-job-"))
+        try:
+            prepared, reports = self._prepare_media_paths(
+                normalized, asset_paths, upload_dir, task_base_url)
+            return self.start_job(
+                normalized, prepared, upload_dir,
+                media_reports=reports, base_url=task_base_url,
+                provenance=provenance)
+        except Exception as exc:
+            warning = self._cleanup_upload_dir(upload_dir)
+            self._raise_with_cleanup_warning(exc, warning)
 
     def preflight_job(self, content_type, body):
         """Run media checks without creating a client or a generation task."""
@@ -933,8 +1048,20 @@ class WebUIApp:
             self._raise_with_cleanup_warning(exc, warning)
 
     def start_job(self, request_data, file_paths, upload_dir,
-                  media_reports=None, base_url=None):
+                  media_reports=None, base_url=None, provenance=None):
         job_id = secrets.token_urlsafe(12)
+        safe_provenance = {"source": "quick"}
+        if provenance is not None:
+            public = PersistentTaskStore.public_record(job_id, provenance)
+            safe_provenance = {
+                key: public.get(key)
+                for key in ("source", "canvas_id", "node_id", "run_id")
+            }
+            if (safe_provenance["source"] != "canvas" or
+                    any(not safe_provenance[key]
+                        for key in ("canvas_id", "node_id", "run_id"))):
+                raise WebUIError(
+                    "validation_error", "画布任务来源信息无效")
         record = {
             "status": "queued", "model": request_data["model"],
             "task_id": None, "provider_status": None, "error": None,
@@ -955,6 +1082,7 @@ class WebUIApp:
             "media_reports": list(media_reports or []),
             "_request": request_data, "_file_paths": dict(file_paths),
             "_upload_dir": str(upload_dir),
+            **safe_provenance,
         }
         self._put_job(job_id, record)
         self._start_worker(

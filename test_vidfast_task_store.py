@@ -64,6 +64,38 @@ class PersistentTaskStoreTests(unittest.TestCase):
         self.assertEqual(asset, {
             "label": "图片 1", "kind": "image", "name": "face.png"})
 
+    def test_canvas_provenance_is_closed_and_sanitized(self):
+        record = self.store.put("j1", {
+            "status": "running", "source": "canvas", "canvas_id": "c1",
+            "node_id": "n1", "run_id": "r1",
+            "confirmation_token": "confirmation-secret",
+            "snapshot_hash": "hash-secret",
+            "asset_paths": {"a": "/Users/alice/private.png"},
+        })
+        self.assertEqual({key: record[key] for key in (
+            "source", "canvas_id", "node_id", "run_id")}, {
+                "source": "canvas", "canvas_id": "c1",
+                "node_id": "n1", "run_id": "r1",
+            })
+        persisted = self.path.read_text(encoding="utf-8")
+        for marker in (
+                "confirmation_token", "confirmation-secret", "snapshot_hash",
+                "hash-secret", "asset_paths", "/Users/alice"):
+            self.assertNotIn(marker, persisted)
+
+    def test_invalid_provenance_values_serialize_to_none(self):
+        invalid = self.store.put("j1", {
+            "source": "admin", "canvas_id": "../../canvas",
+            "node_id": "node.with.dot", "run_id": "r" * 129,
+        })
+        self.assertEqual({key: invalid[key] for key in (
+            "source", "canvas_id", "node_id", "run_id")}, {
+                "source": None, "canvas_id": None,
+                "node_id": None, "run_id": None,
+            })
+        quick = self.store.put("j2", {"source": "quick"})
+        self.assertEqual(quick["source"], "quick")
+
     def test_public_record_and_disk_defensively_sanitize_allowed_fields(self):
         signed = "https://vod.example/result.mp4?token=signed-secret#player"
         record = {

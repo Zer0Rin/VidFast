@@ -1271,6 +1271,59 @@ class JobAPITests(unittest.TestCase):
             ],
         }
 
+    def test_canvas_job_copies_managed_assets_and_preserves_source(self):
+        managed_root = Path(self.tmp.name) / "managed-assets" / "default"
+        managed_root.mkdir(parents=True)
+        managed = managed_root / "image1.png"
+        managed.write_bytes(b"managed-original")
+        request = {
+            "model": "seedance-2.0", "prompt": "让 图片 1 转身",
+            "duration": 5, "resolution": "720p", "aspect_ratio": "16:9",
+            "generate_audio": False, "watermark": False,
+            "save_name": "canvas.mp4", "confirm_extra_image_cost": True,
+            "assets": [{
+                "field_id": "canvas_asset_1", "label": "图片 1",
+                "kind": "image", "role": "reference", "name": "image1.png",
+            }],
+        }
+        observed = {}
+
+        def fake_prepare(descriptors, _rule_resolver, work_dir,
+                         _resolution, _aspect_ratio, **_kwargs):
+            descriptor = descriptors[0]
+            copied = Path(descriptor["path"])
+            observed["copied"] = copied
+            observed["work_dir"] = Path(work_dir)
+            self.assertNotEqual(copied, managed)
+            self.assertEqual(copied.read_bytes(), b"managed-original")
+            self.assertEqual(copied.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(copied.parent, Path(work_dir))
+            return {"canvas_asset_1": str(copied)}, []
+
+        with mock.patch(
+                "vidfast_webui.prepare_media_assets",
+                side_effect=fake_prepare):
+            job_id = self.app.start_canvas_job(
+                request,
+                {"canvas_asset_1": managed},
+                {"source": "canvas", "canvas_id": "c1",
+                 "node_id": "gen1", "run_id": "run1",
+                 "confirmation_token": "must-not-persist"},
+            )
+
+        runtime = self.app.jobs.get(job_id)
+        self.assertEqual(runtime["source"], "canvas")
+        self.assertEqual(runtime["run_id"], "run1")
+        self.assertNotIn("confirmation_token", runtime)
+        self.assertTrue(observed["work_dir"].is_dir())
+        self.DeferredThread.instances[-1].run()
+        self.assertEqual(managed.read_bytes(), b"managed-original")
+        self.assertTrue(managed.is_file())
+        self.assertFalse(observed["work_dir"].exists())
+        persisted = self.app.history.path.read_text(encoding="utf-8")
+        self.assertNotIn("must-not-persist", persisted)
+        self.assertNotIn(str(managed), persisted)
+
     def post_job(self, payload=None, files=None, token=True):
         body, content_type = self.multipart_body(
             payload or self.payload(), files or [
@@ -1926,6 +1979,35 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(recovered["status"], "succeeded")
         self.assertTrue(Path(recovered["saved_path"]).is_file())
         self.assertEqual(restarted.history.get("j1")["status"], "succeeded")
+
+    def test_restart_preserves_canvas_provenance_without_resubmitting(self):
+        first = self.make_app()
+        first.history.put("canvas-job", {
+            "status": "running", "model": "minimax-h3",
+            "prompt": "恢复画布任务", "task_id": "T-canvas",
+            "save_name": "canvas.mp4", "created_at": 100,
+            "source": "canvas", "canvas_id": "c1",
+            "node_id": "gen1", "run_id": "run1",
+            "confirmation_token": "never-on-disk",
+        })
+        first.release_instance_lock()
+
+        restarted = self.make_app()
+        restarted.resume_jobs()
+        self.DeferredThread.instances[0].run()
+
+        self.assertEqual(self.client.generate_calls, 0)
+        self.assertEqual(
+            self.client.query_calls, [("minimax-h3", "T-canvas")])
+        recovered = restarted.public_job("canvas-job")
+        self.assertEqual({key: recovered[key] for key in (
+            "source", "canvas_id", "node_id", "run_id")}, {
+                "source": "canvas", "canvas_id": "c1",
+                "node_id": "gen1", "run_id": "run1",
+            })
+        persisted = restarted.history.path.read_text(encoding="utf-8")
+        self.assertNotIn("confirmation_token", persisted)
+        self.assertNotIn("never-on-disk", persisted)
 
     def test_restart_marks_unsubmitted_jobs_interrupted(self):
         first = self.make_app()

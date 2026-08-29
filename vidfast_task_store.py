@@ -5,6 +5,7 @@
 import copy
 import json
 import os
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -20,6 +21,7 @@ PUBLIC_FIELDS = (
     "updated_at", "duration", "resolution", "aspect_ratio", "assets",
     "save_name", "generate_audio", "enhance_prompt", "watermark", "base_url",
     "media_reports", "cleanup_warning",
+    "source", "canvas_id", "node_id", "run_id",
 )
 ASSET_FIELDS = ("label", "kind", "name")
 MEDIA_INFO_FIELDS = ("format", "bytes", "width", "height", "has_alpha")
@@ -40,6 +42,8 @@ _TEXT_LIMITS = {
 }
 _INTEGER_FIELDS = {"created_at", "updated_at", "duration"}
 _BOOLEAN_FIELDS = {"generate_audio", "enhance_prompt", "watermark"}
+_PROVENANCE_ID_FIELDS = {"canvas_id", "node_id", "run_id"}
+_PROVENANCE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 class PersistentTaskStore:
@@ -164,6 +168,14 @@ class PersistentTaskStore:
             elif key in _BOOLEAN_FIELDS:
                 value = source[key]
                 result[key] = value if type(value) is bool else None
+            elif key == "source":
+                value = source[key]
+                result[key] = value if value in {"quick", "canvas"} else None
+            elif key in _PROVENANCE_ID_FIELDS:
+                value = source[key]
+                result[key] = (
+                    value if isinstance(value, str) and
+                    _PROVENANCE_ID_RE.fullmatch(value) is not None else None)
             else:
                 # PUBLIC_FIELDS is deliberately closed.  This branch protects
                 # future additions from silently becoming arbitrary deep-copy

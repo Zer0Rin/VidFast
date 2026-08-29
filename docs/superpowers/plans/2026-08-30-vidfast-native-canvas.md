@@ -357,7 +357,7 @@ git commit -m "feat: validate canvas runs and confirmations"
 - Consumes: normalized request metadata and managed asset paths produced by Tasks 2–3.
 - Produces: `WebUIApp.start_canvas_job(request_data, asset_paths, provenance) -> job_id`; public jobs optionally expose `source`, `canvas_id`, `node_id`, and `run_id`.
 
-- [ ] **Step 1: Add failing closed-serializer tests**
+- [x] **Step 1: Add failing closed-serializer tests**
 
 Add to `test_vidfast_task_store.py`:
 
@@ -375,17 +375,17 @@ def test_canvas_provenance_is_closed_and_sanitized(self):
 
 Reject invalid provenance values by serializing them to `None`; `source` only accepts `quick` or `canvas`, and IDs must match `^[A-Za-z0-9_-]{1,128}$`.
 
-- [ ] **Step 2: Run focused task-store tests and confirm failure**
+- [x] **Step 2: Run focused task-store tests and confirm failure**
 
 Run: `python3 -m unittest -v test_vidfast_task_store.PersistentTaskStoreTests.test_canvas_provenance_is_closed_and_sanitized`
 
 Expected: FAIL because provenance fields are absent.
 
-- [ ] **Step 3: Add the four fields to the defensive serializer**
+- [x] **Step 3: Add the four fields to the defensive serializer**
 
 Extend `PUBLIC_FIELDS` and add a field-specific branch before the generic text branch. Do not add confirmation data, input hashes, or filesystem paths. Run the focused test and the whole task-store file.
 
-- [ ] **Step 4: Refactor media preparation around existing paths**
+- [x] **Step 4: Refactor media preparation around existing paths**
 
 Write a failing `WebUIApp` test that injects managed files and asserts the existing `prepare_media_assets` function receives task-owned copies, while the project asset remains unchanged after cleanup.
 
@@ -412,11 +412,11 @@ def start_canvas_job(self, request_data, asset_paths, provenance):
 
 Extend `start_job(..., provenance=None)` so quick jobs write `source="quick"`; canvas jobs copy only the four allowed provenance keys. Preserve early task ID persistence and all cleanup behavior.
 
-- [ ] **Step 5: Add restart-recovery regression tests**
+- [x] **Step 5: Add restart-recovery regression tests**
 
 Persist a running canvas job with a platform task ID, rebuild `WebUIApp`, call `resume_jobs()`, and assert the fake client only receives `query_task`; its `generate` method must raise if called. Assert provenance survives recovery and no confirmation token reaches `tasks.json`.
 
-- [ ] **Step 6: Run tests and commit**
+- [x] **Step 6: Run tests and commit**
 
 Run: `python3 -m unittest -v test_vidfast_task_store.py test_vidfast_webui.py`
 
