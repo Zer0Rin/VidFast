@@ -1,0 +1,589 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""VidFast 原生画布的版本化、本地、原子项目仓库。"""
+
+import copy
+import json
+import math
+import os
+import re
+import threading
+import time
+import uuid
+from pathlib import Path
+
+
+SCHEMA_VERSION = 1
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+NODE_TYPES = {"asset", "prompt", "video_generation", "result"}
+
+
+class CanvasStoreError(ValueError):
+    """A stable, API-ready canvas storage error."""
+
+    def __init__(self, code, message, status=400, latest=None):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+        self.latest = copy.deepcopy(latest)
+
+
+def _new_id():
+    return uuid.uuid4().hex
+
+
+class CanvasStore:
+    """Thread-safe project and canvas persistence rooted in one directory."""
+
+    def __init__(self, root, clock=time.time, id_factory=_new_id):
+        self.root = Path(root)
+        self.clock = clock
+        self.id_factory = id_factory
+        self.projects_path = self.root / "projects.json"
+        self.canvases_root = self.root / "canvases"
+        self.trash_canvases_root = self.root / "trash" / "canvases"
+        self._lock = threading.RLock()
+        with self._lock:
+            self.root.mkdir(parents=True, exist_ok=True)
+            self._projects = self._load_or_create_projects()
+
+    @staticmethod
+    def _public(value):
+        return json.loads(json.dumps(
+            value, ensure_ascii=False, allow_nan=False))
+
+    @staticmethod
+    def _validate_id(value, label="ID"):
+        if not isinstance(value, str) or not ID_RE.fullmatch(value):
+            raise CanvasStoreError("invalid_id", f"{label} 无效")
+        return value
+
+    @staticmethod
+    def _validate_name(value, label, maximum):
+        if not isinstance(value, str):
+            raise CanvasStoreError("invalid_name", f"{label}必须是文本")
+        value = value.strip()
+        if not value or len(value) > maximum:
+            raise CanvasStoreError(
+                "invalid_name", f"{label}长度必须为 1–{maximum} 个字符")
+        return value
+
+    @staticmethod
+    def _finite_number(value, label):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise CanvasStoreError("invalid_canvas", f"{label}必须是有限数字")
+        if not math.isfinite(value):
+            raise CanvasStoreError("invalid_canvas", f"{label}必须是有限数字")
+        return value
+
+    @staticmethod
+    def _restrict_permissions(path):
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+    def _atomic_json(self, path, payload):
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = Path(str(path) + ".tmp")
+        descriptor = None
+        try:
+            descriptor = os.open(
+                temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                descriptor = None
+                json.dump(payload, handle, ensure_ascii=False, allow_nan=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, path)
+            self._restrict_permissions(path)
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+
+    def _corrupt_backup(self, path):
+        stamp = int(self.clock())
+        backup = path.with_name(
+            f"{path.stem}.corrupt-{stamp}{path.suffix}")
+        os.replace(path, backup)
+        self._restrict_permissions(backup)
+        return backup
+
+    def _load_json(self, path, corrupt_code, corrupt_message,
+                   unsupported_code, kind):
+        try:
+            raw = path.read_text(encoding="utf-8")
+            data = json.loads(raw)
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
+            try:
+                self._corrupt_backup(path)
+            except OSError:
+                pass
+            raise CanvasStoreError(
+                corrupt_code, corrupt_message, 500) from error
+        if not isinstance(data, dict):
+            try:
+                self._corrupt_backup(path)
+            except OSError:
+                pass
+            raise CanvasStoreError(corrupt_code, corrupt_message, 500)
+        if data.get("schema_version") != SCHEMA_VERSION:
+            raise CanvasStoreError(
+                unsupported_code,
+                f"不支持的{kind}数据版本：{data.get('schema_version')!r}",
+                409,
+            )
+        return data
+
+    def _load_or_create_projects(self):
+        if not self.projects_path.exists():
+            now = int(self.clock())
+            projects = [{
+                "id": "default",
+                "name": "默认项目",
+                "created_at": now,
+                "updated_at": now,
+                "deleted_at": None,
+            }]
+            self._atomic_json(self.projects_path, {
+                "schema_version": SCHEMA_VERSION,
+                "projects": projects,
+            })
+            return projects
+        data = self._load_json(
+            self.projects_path,
+            "projects_corrupt",
+            "项目索引文件损坏，原文件已备份",
+            "unsupported_projects_schema",
+            "项目",
+        )
+        projects = data.get("projects")
+        if not isinstance(projects, list):
+            try:
+                self._corrupt_backup(self.projects_path)
+            except OSError:
+                pass
+            raise CanvasStoreError(
+                "projects_corrupt", "项目索引文件损坏，原文件已备份", 500)
+        validated = []
+        try:
+            for item in projects:
+                if not isinstance(item, dict):
+                    raise ValueError("project must be an object")
+                project_id = self._validate_id(item.get("id"), "项目 ID")
+                name = self._validate_name(item.get("name"), "项目名", 60)
+                created_at = item.get("created_at")
+                updated_at = item.get("updated_at")
+                deleted_at = item.get("deleted_at")
+                for value in (created_at, updated_at):
+                    if type(value) is not int or value < 0:
+                        raise ValueError("invalid project timestamp")
+                if deleted_at is not None and (
+                        type(deleted_at) is not int or deleted_at < 0):
+                    raise ValueError("invalid project deletion timestamp")
+                validated.append({
+                    "id": project_id, "name": name,
+                    "created_at": created_at, "updated_at": updated_at,
+                    "deleted_at": deleted_at,
+                })
+            if len({item["id"] for item in validated}) != len(validated):
+                raise ValueError("duplicate project ID")
+            default = next(
+                (item for item in validated if item["id"] == "default"), None)
+            if default is None or default["deleted_at"] is not None:
+                raise ValueError("missing live default project")
+        except (CanvasStoreError, ValueError, TypeError) as error:
+            try:
+                self._corrupt_backup(self.projects_path)
+            except OSError:
+                pass
+            raise CanvasStoreError(
+                "projects_corrupt", "项目索引文件损坏，原文件已备份", 500
+            ) from error
+        return validated
+
+    def _persist_projects(self):
+        self._atomic_json(self.projects_path, {
+            "schema_version": SCHEMA_VERSION,
+            "projects": self._projects,
+        })
+
+    def _project(self, project_id, deleted=None):
+        self._validate_id(project_id, "项目 ID")
+        for project in self._projects:
+            if project["id"] != project_id:
+                continue
+            is_deleted = project["deleted_at"] is not None
+            if deleted is None or is_deleted is deleted:
+                return project
+        raise CanvasStoreError("project_not_found", "项目不存在", 404)
+
+    def _fresh_id(self, existing):
+        for _ in range(100):
+            value = self._validate_id(self.id_factory(), "生成的 ID")
+            if value not in existing:
+                return value
+        raise CanvasStoreError("id_exhausted", "无法生成唯一 ID", 500)
+
+    def list_projects(self):
+        with self._lock:
+            return self._public([
+                item for item in self._projects
+                if item["deleted_at"] is None
+            ])
+
+    def create_project(self, name):
+        with self._lock:
+            name = self._validate_name(name, "项目名", 60)
+            project_id = self._fresh_id({item["id"] for item in self._projects})
+            now = int(self.clock())
+            project = {
+                "id": project_id, "name": name,
+                "created_at": now, "updated_at": now, "deleted_at": None,
+            }
+            self._projects.append(project)
+            self._persist_projects()
+            return self._public(project)
+
+    def rename_project(self, project_id, name):
+        with self._lock:
+            project = self._project(project_id, deleted=False)
+            project["name"] = self._validate_name(name, "项目名", 60)
+            project["updated_at"] = int(self.clock())
+            self._persist_projects()
+            return self._public(project)
+
+    def trash_project(self, project_id):
+        with self._lock:
+            if project_id == "default":
+                raise CanvasStoreError(
+                    "default_project_protected", "默认项目不能移入回收站", 409)
+            project = self._project(project_id, deleted=False)
+            if self.list_canvases(project_id=project_id):
+                raise CanvasStoreError(
+                    "project_not_empty", "项目仍包含画布，不能移入回收站", 409)
+            now = int(self.clock())
+            project["deleted_at"] = now
+            project["updated_at"] = now
+            self._persist_projects()
+            return self._public(project)
+
+    def restore_project(self, project_id):
+        with self._lock:
+            project = self._project(project_id, deleted=True)
+            project["deleted_at"] = None
+            project["updated_at"] = int(self.clock())
+            self._persist_projects()
+            return self._public(project)
+
+    def purge_project(self, project_id):
+        with self._lock:
+            if project_id == "default":
+                raise CanvasStoreError(
+                    "default_project_protected", "默认项目不能永久删除", 409)
+            project = self._project(project_id)
+            if (self.list_canvases(project_id=project_id) or
+                    self.list_canvases(project_id=project_id, deleted=True)):
+                raise CanvasStoreError(
+                    "project_not_empty", "项目仍包含画布，不能永久删除", 409)
+            if project["deleted_at"] is None:
+                raise CanvasStoreError(
+                    "project_not_trashed", "请先移入回收站再永久删除", 409)
+            self._projects.remove(project)
+            self._persist_projects()
+
+    def _canvas_path(self, canvas_id, deleted=False):
+        self._validate_id(canvas_id, "画布 ID")
+        root = self.trash_canvases_root if deleted else self.canvases_root
+        return root / f"{canvas_id}.json"
+
+    def _load_canvas_path(self, path):
+        data = self._load_json(
+            path,
+            "canvas_corrupt",
+            "画布文件损坏，原文件已备份",
+            "unsupported_canvas_schema",
+            "画布",
+        )
+        try:
+            return self._validate_stored_canvas(data)
+        except CanvasStoreError as error:
+            if error.code == "unsupported_canvas_schema":
+                raise
+            try:
+                self._corrupt_backup(path)
+            except OSError:
+                pass
+            raise CanvasStoreError(
+                "canvas_corrupt", "画布文件损坏，原文件已备份", 500
+            ) from error
+
+    def _load_canvas(self, canvas_id, deleted=False):
+        path = self._canvas_path(canvas_id, deleted=deleted)
+        if not path.is_file():
+            raise CanvasStoreError("canvas_not_found", "画布不存在", 404)
+        return self._load_canvas_path(path)
+
+    def _validate_stored_canvas(self, data):
+        self._validate_id(data.get("id"), "画布 ID")
+        self._validate_id(data.get("project_id"), "项目 ID")
+        title = self._validate_name(data.get("title"), "画布标题", 80)
+        revision = data.get("revision")
+        if type(revision) is not int or revision < 0:
+            raise CanvasStoreError("invalid_canvas", "画布修订号无效")
+        for key in ("created_at", "updated_at"):
+            value = data.get(key)
+            if type(value) is not int or value < 0:
+                raise CanvasStoreError("invalid_canvas", "画布时间戳无效")
+        deleted_at = data.get("deleted_at")
+        if deleted_at is not None and (
+                type(deleted_at) is not int or deleted_at < 0):
+            raise CanvasStoreError("invalid_canvas", "画布删除时间无效")
+        document = self._validate_document(data)
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "id": data["id"],
+            "project_id": data["project_id"],
+            "title": title,
+            "revision": revision,
+            "nodes": document["nodes"],
+            "edges": document["edges"],
+            "viewport": document["viewport"],
+            "created_at": data["created_at"],
+            "updated_at": data["updated_at"],
+            "deleted_at": deleted_at,
+        }
+
+    def _validate_document(self, document):
+        if not isinstance(document, dict):
+            raise CanvasStoreError("invalid_canvas", "画布文档必须是对象")
+        title = self._validate_name(document.get("title"), "画布标题", 80)
+        nodes = document.get("nodes")
+        edges = document.get("edges")
+        viewport = document.get("viewport")
+        if not isinstance(nodes, list) or not isinstance(edges, list):
+            raise CanvasStoreError("invalid_canvas", "节点和连线必须是数组")
+        if len(nodes) > 5000 or len(edges) > 10000:
+            raise CanvasStoreError("invalid_canvas", "画布规模超过限制")
+        if not isinstance(viewport, dict):
+            raise CanvasStoreError("invalid_canvas", "视口必须是对象")
+        safe_viewport = {
+            key: self._finite_number(viewport.get(key), f"视口 {key}")
+            for key in ("x", "y", "zoom")
+        }
+        if safe_viewport["zoom"] <= 0 or safe_viewport["zoom"] > 8:
+            raise CanvasStoreError("invalid_canvas", "视口缩放比例无效")
+
+        safe_nodes = []
+        node_ids = set()
+        for node in nodes:
+            if not isinstance(node, dict):
+                raise CanvasStoreError("invalid_canvas", "节点必须是对象")
+            node_id = self._validate_id(node.get("id"), "节点 ID")
+            if node_id in node_ids:
+                raise CanvasStoreError("invalid_canvas", "节点 ID 不能重复")
+            node_ids.add(node_id)
+            node_type = node.get("type")
+            if node_type not in NODE_TYPES:
+                raise CanvasStoreError("invalid_canvas", "未知节点类型")
+            position = node.get("position")
+            if not isinstance(position, dict):
+                raise CanvasStoreError("invalid_canvas", "节点位置必须是对象")
+            data = node.get("data")
+            if not isinstance(data, dict):
+                raise CanvasStoreError("invalid_canvas", "节点数据必须是对象")
+            try:
+                safe_data = json.loads(json.dumps(
+                    data, ensure_ascii=False, allow_nan=False))
+            except (TypeError, ValueError, UnicodeError) as error:
+                raise CanvasStoreError(
+                    "invalid_canvas", "节点数据不是有效 JSON") from error
+            safe_nodes.append({
+                "id": node_id,
+                "type": node_type,
+                "position": {
+                    "x": self._finite_number(position.get("x"), "节点 x"),
+                    "y": self._finite_number(position.get("y"), "节点 y"),
+                },
+                "data": safe_data,
+            })
+
+        safe_edges = []
+        edge_ids = set()
+        for edge in edges:
+            if not isinstance(edge, dict):
+                raise CanvasStoreError("invalid_canvas", "连线必须是对象")
+            edge_id = self._validate_id(edge.get("id"), "连线 ID")
+            if edge_id in edge_ids:
+                raise CanvasStoreError("invalid_canvas", "连线 ID 不能重复")
+            edge_ids.add(edge_id)
+            source = self._validate_id(edge.get("source"), "起点 ID")
+            target = self._validate_id(edge.get("target"), "终点 ID")
+            if source not in node_ids or target not in node_ids:
+                raise CanvasStoreError("invalid_canvas", "连线引用了不存在的节点")
+            safe_edge = {"id": edge_id, "source": source, "target": target}
+            for key in ("sourceHandle", "targetHandle"):
+                value = edge.get(key)
+                if value is not None:
+                    safe_edge[key] = self._validate_id(value, key)
+            safe_edges.append(safe_edge)
+        return {
+            "title": title,
+            "nodes": safe_nodes,
+            "edges": safe_edges,
+            "viewport": safe_viewport,
+        }
+
+    def list_canvases(self, project_id=None, deleted=False):
+        with self._lock:
+            if project_id is not None:
+                self._validate_id(project_id, "项目 ID")
+            root = self.trash_canvases_root if deleted else self.canvases_root
+            if not root.exists():
+                return []
+            result = []
+            for path in sorted(root.glob("*.json")):
+                canvas = self._load_canvas_path(path)
+                if project_id is None or canvas["project_id"] == project_id:
+                    result.append(canvas)
+            result.sort(key=lambda item: (item["updated_at"], item["id"]), reverse=True)
+            return self._public(result)
+
+    def create_canvas(self, project_id, title):
+        with self._lock:
+            self._project(project_id, deleted=False)
+            title = self._validate_name(title, "画布标题", 80)
+            existing = {
+                item["id"] for item in self.list_canvases()
+            } | {
+                item["id"] for item in self.list_canvases(deleted=True)
+            }
+            canvas_id = self._fresh_id(existing)
+            now = int(self.clock())
+            canvas = {
+                "schema_version": SCHEMA_VERSION,
+                "id": canvas_id,
+                "project_id": project_id,
+                "title": title,
+                "revision": 0,
+                "nodes": [],
+                "edges": [],
+                "viewport": {"x": 0, "y": 0, "zoom": 1},
+                "created_at": now,
+                "updated_at": now,
+                "deleted_at": None,
+            }
+            self._atomic_json(self._canvas_path(canvas_id), canvas)
+            return self._public(canvas)
+
+    def get_canvas(self, canvas_id, deleted=False):
+        with self._lock:
+            return self._public(self._load_canvas(canvas_id, deleted=deleted))
+
+    def save_canvas(self, canvas_id, base_revision, document):
+        with self._lock:
+            canvas = self._load_canvas(canvas_id)
+            if type(base_revision) is not int or base_revision < 0:
+                raise CanvasStoreError("invalid_revision", "基础修订号无效")
+            if canvas["revision"] != base_revision:
+                raise CanvasStoreError(
+                    "canvas_conflict", "画布已在其他窗口更新", 409,
+                    latest=canvas,
+                )
+            validated = self._validate_document(document)
+            canvas.update(validated)
+            canvas["revision"] += 1
+            canvas["updated_at"] = int(self.clock())
+            self._atomic_json(self._canvas_path(canvas_id), canvas)
+            return self._public(canvas)
+
+    def duplicate_canvas(self, canvas_id, title=None):
+        with self._lock:
+            original = self._load_canvas(canvas_id)
+            copy_title = self._validate_name(
+                title if title is not None else f"{original['title']} 副本",
+                "画布标题", 80,
+            )
+            existing = {
+                item["id"] for item in self.list_canvases()
+            } | {
+                item["id"] for item in self.list_canvases(deleted=True)
+            }
+            copy_id = self._fresh_id(existing)
+            nodes = []
+            kept_ids = set()
+            for node in original["nodes"]:
+                if node["type"] == "result":
+                    continue
+                copied = copy.deepcopy(node)
+                if copied["type"] == "video_generation":
+                    for key in ("run_id", "task_id", "status"):
+                        copied["data"].pop(key, None)
+                nodes.append(copied)
+                kept_ids.add(copied["id"])
+            edges = [
+                copy.deepcopy(edge) for edge in original["edges"]
+                if edge["source"] in kept_ids and edge["target"] in kept_ids
+            ]
+            now = int(self.clock())
+            duplicated = {
+                "schema_version": SCHEMA_VERSION,
+                "id": copy_id,
+                "project_id": original["project_id"],
+                "title": copy_title,
+                "revision": 0,
+                "nodes": nodes,
+                "edges": edges,
+                "viewport": copy.deepcopy(original["viewport"]),
+                "created_at": now,
+                "updated_at": now,
+                "deleted_at": None,
+            }
+            self._atomic_json(self._canvas_path(copy_id), duplicated)
+            return self._public(duplicated)
+
+    def trash_canvas(self, canvas_id):
+        with self._lock:
+            canvas = self._load_canvas(canvas_id)
+            canvas["deleted_at"] = int(self.clock())
+            canvas["updated_at"] = int(self.clock())
+            source = self._canvas_path(canvas_id)
+            destination = self._canvas_path(canvas_id, deleted=True)
+            self._atomic_json(source, canvas)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(source, destination)
+            self._restrict_permissions(destination)
+            return self._public(canvas)
+
+    def restore_canvas(self, canvas_id):
+        with self._lock:
+            canvas = self._load_canvas(canvas_id, deleted=True)
+            self._project(canvas["project_id"], deleted=False)
+            canvas["deleted_at"] = None
+            canvas["updated_at"] = int(self.clock())
+            source = self._canvas_path(canvas_id, deleted=True)
+            destination = self._canvas_path(canvas_id)
+            if destination.exists():
+                raise CanvasStoreError(
+                    "canvas_exists", "同 ID 的活动画布已经存在", 409)
+            self._atomic_json(source, canvas)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(source, destination)
+            self._restrict_permissions(destination)
+            return self._public(canvas)
+
+    def purge_canvas(self, canvas_id):
+        with self._lock:
+            self._load_canvas(canvas_id, deleted=True)
+            self._canvas_path(canvas_id, deleted=True).unlink()
+
+
+__all__ = [
+    "CanvasStore", "CanvasStoreError", "SCHEMA_VERSION", "ID_RE",
+    "NODE_TYPES",
+]

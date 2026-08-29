@@ -76,7 +76,7 @@
 - Consumes: a root `pathlib.Path`, an injectable `clock: Callable[[], float]`, and `id_factory: Callable[[], str]`.
 - Produces: `CanvasStore(root, clock=time.time, id_factory=...)`, `CanvasStoreError(code, message, status)`, and methods `list_projects()`, `create_project(name)`, `rename_project(project_id, name)`, `trash_project(project_id)`, `restore_project(project_id)`, `purge_project(project_id)`, `list_canvases(project_id=None, deleted=False)`, `create_canvas(project_id, title)`, `get_canvas(canvas_id, deleted=False)`, `save_canvas(canvas_id, base_revision, document)`, `duplicate_canvas(canvas_id, title=None)`, `trash_canvas(canvas_id)`, `restore_canvas(canvas_id)`, and `purge_canvas(canvas_id)`.
 
-- [ ] **Step 1: Write failing store tests**
+- [x] **Step 1: Write failing store tests**
 
 Create tests that lock the schema, default project, revisions, atomic writes, and trash rules:
 
@@ -123,13 +123,13 @@ class CanvasStoreTests(unittest.TestCase):
             self.store.purge_project(project["id"])
 ```
 
-- [ ] **Step 2: Run the focused tests and verify import failure**
+- [x] **Step 2: Run the focused tests and verify import failure**
 
 Run: `python3 -m unittest -v test_vidfast_canvas_store.py`
 
 Expected: `ERROR` with `ModuleNotFoundError: No module named 'vidfast_canvas_store'`.
 
-- [ ] **Step 3: Implement the closed schemas and atomic persistence**
+- [x] **Step 3: Implement the closed schemas and atomic persistence**
 
 Implement these constants and error shape first:
 
@@ -158,11 +158,11 @@ Persist:
 
 `create_canvas()` returns revision `0`. `save_canvas()` increments by one. Trash uses `os.replace` between live and trash roots and adds/removes `deleted_at`. `duplicate_canvas()` generates new node and edge IDs only when necessary to avoid collisions inside the copy; it clears every result node and every run/task status from generation nodes so duplication cannot imply a paid task exists.
 
-- [ ] **Step 4: Add corrupt-file and unknown-schema tests**
+- [x] **Step 4: Add corrupt-file and unknown-schema tests**
 
 Add assertions that invalid JSON is moved to `*.corrupt-<timestamp>.json`, is never replaced with an empty document, and causes `CanvasStoreError("canvas_corrupt", ..., 500)`. Assert a schema version of `2` raises `unsupported_canvas_schema` and leaves bytes unchanged.
 
-- [ ] **Step 5: Run tests and commit**
+- [x] **Step 5: Run tests and commit**
 
 Run: `python3 -m unittest -v test_vidfast_canvas_store.py`
 
