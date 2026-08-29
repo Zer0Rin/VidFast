@@ -92,6 +92,24 @@ python3 vidfast_webui.py
 
 仓库中的 `画布/` 不是运行依赖，也不是迁移源；原生画布由 `canvas_ui/` 构建并随 Python WebUI 从 `webui/canvas/` 提供。
 
+#### 让 Codex 通过本地 MCP 处理画布
+
+VidFast 提供独立的 stdio MCP 服务。它只读写本机的项目、画布、待办和受管交付目录，不会启动 Codex、读取 Codex 内部数据，也不会把 LLM 或生图请求反向代理到 Codex。
+
+在 Codex 的 MCP 配置中添加以下本地命令，并把路径替换为当前 VidFast 的绝对路径：
+
+```toml
+[mcp_servers.vidfast]
+command = "python3"
+args = [
+  "/绝对路径/VidFast/vidfast_mcp_server.py",
+  "--output-dir",
+  "/绝对路径/VidFast/output/vidfast_webui"
+]
+```
+
+网页点击“交给 Codex”后只会创建本地待办。回到绑定的 Codex 任务输入“处理待办”，Codex 可通过 `list_pending_requests` 读取冻结内容，通过返回的 `delivery_relative_path` 写入 `manifest.json`、`result.md` 和媒体文件，最后创建 `READY` 并调用 `publish_delivery`。只有发布验收通过后，结果才会进入素材库并显示在画布中。
+
 画布前端开发需要 Node.js 22.12 或更高版本：
 
 ```bash
