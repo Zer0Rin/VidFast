@@ -938,8 +938,9 @@ class CanvasHTTPTests(unittest.TestCase):
 
         status, _, canvas = self.json_request(
             "POST", "/api/canvas/canvases",
-            {"project_id": "default", "title": "主画布"})
+            {"project_id": "default", "title": "主画布", "kind": "smart"})
         self.assertEqual(status, 201)
+        self.assertEqual(canvas["kind"], "smart")
         canvas_id = canvas["id"]
         document = {
             "title": "主画布", "nodes": [], "edges": [],

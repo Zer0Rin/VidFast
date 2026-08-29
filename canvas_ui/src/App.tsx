@@ -5,6 +5,7 @@ import { ConfirmRunDialog } from './components/ConfirmRunDialog';
 import { ConflictDialog } from './components/ConflictDialog';
 import { NodeInspector } from './components/NodeInspector';
 import { ProjectBrowser } from './components/ProjectBrowser';
+import { ProjectHome } from './components/ProjectHome';
 import { TaskDrawer } from './components/TaskDrawer';
 import { CanvasWorkspace } from './editor/CanvasWorkspace';
 import { createAutosaver, type Autosaver } from './state/autosave';
@@ -17,6 +18,7 @@ import {
 import type {
   CanvasBootstrap,
   CanvasDocument,
+  CanvasKind,
   CanvasRecord,
   PublicJob,
   Point,
@@ -25,6 +27,7 @@ import type {
 function documentOf(canvas: CanvasRecord): CanvasDocument {
   return {
     title: canvas.title,
+    composer: canvas.composer,
     nodes: canvas.nodes,
     edges: canvas.edges,
     viewport: canvas.viewport,
@@ -40,6 +43,11 @@ interface ConflictState {
   local: CanvasRecord;
 }
 
+type AppLocation =
+  | { page: 'projects' }
+  | { page: 'project'; projectId: string }
+  | { page: 'canvas'; projectId: string; canvasId: string };
+
 export function App() {
   const [bootstrap, setBootstrap] = useState<CanvasBootstrap | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -52,6 +60,7 @@ export function App() {
   const [runSubmitting, setRunSubmitting] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
+  const [location, setLocation] = useState<AppLocation>({ page: 'projects' });
   const [canvasState, dispatch] = useReducer(canvasReducer, initialCanvasState);
   const apiRef = useRef<CanvasApi | null>(null);
   const runControllerRef = useRef<CanvasRunController | null>(null);
@@ -74,16 +83,30 @@ export function App() {
           return draft ? JSON.stringify(documentOf(draft)) : '';
         });
         setBootstrap(privateBootstrap);
-        const first = privateBootstrap.canvases?.[0];
-        if (first) {
-          const canvas = await api.getCanvas(first.id);
+        const canvases = privateBootstrap.canvases ?? [];
+        const projects = privateBootstrap.projects ?? [];
+        const rememberedCanvasId = localStorage.getItem('vidfast:last-canvas');
+        const rememberedCanvas = canvases.find(
+          (canvas) => canvas.id === rememberedCanvasId);
+        const rememberedProjectId = localStorage.getItem('vidfast:last-project');
+        const rememberedProject = projects.find(
+          (project) => project.id === rememberedProjectId);
+        if (rememberedCanvas) {
+          const canvas = await api.getCanvas(rememberedCanvas.id);
           if (!active) return;
           revisionRef.current = canvas.revision;
           latestDraftRef.current = canvas;
           dispatch({ type: 'load', canvas });
+          setLocation({
+            page: 'canvas', projectId: canvas.project_id, canvasId: canvas.id,
+          });
           setSaveLabel('已保存');
+        } else if (rememberedProject) {
+          setLocation({ page: 'project', projectId: rememberedProject.id });
+          setSaveLabel('项目主页');
         } else {
-          setSaveLabel('没有画布');
+          setLocation({ page: 'projects' });
+          setSaveLabel('项目');
         }
       } catch (error) {
         if (!active) return;
@@ -312,14 +335,46 @@ export function App() {
     setTasksOpen(false);
   }
 
-  async function selectCanvas(canvasId: string) {
-    const api = apiRef.current;
-    if (!api || canvasState.present?.id === canvasId) return;
+  async function flushDraft(): Promise<boolean> {
     try {
       await autosaverRef.current?.flush();
+      return true;
     } catch {
+      return false;
+    }
+  }
+
+  async function showProjects() {
+    if (!await flushDraft()) return;
+    setLocation({ page: 'projects' });
+    setSelectedNodeId(null);
+    setSaveLabel('项目');
+  }
+
+  async function openProject(projectId: string) {
+    if (!await flushDraft()) return;
+    const project = bootstrap?.projects?.find((item) => item.id === projectId);
+    if (!project) return;
+    localStorage.setItem('vidfast:last-project', projectId);
+    localStorage.removeItem('vidfast:last-canvas');
+    setLocation({ page: 'project', projectId });
+    setSelectedNodeId(null);
+    setSaveLabel('项目主页');
+  }
+
+  async function selectCanvas(canvasId: string) {
+    const api = apiRef.current;
+    if (!api) return;
+    if (canvasState.present?.id === canvasId) {
+      const canvas = canvasState.present;
+      localStorage.setItem('vidfast:last-project', canvas.project_id);
+      localStorage.setItem('vidfast:last-canvas', canvas.id);
+      setLocation({
+        page: 'canvas', projectId: canvas.project_id, canvasId: canvas.id,
+      });
       return;
     }
+    if (!await flushDraft()) return;
     setBusy(true);
     try {
       const canvas = await api.getCanvas(canvasId);
@@ -327,6 +382,11 @@ export function App() {
       latestDraftRef.current = canvas;
       dispatch({ type: 'load', canvas });
       setSelectedNodeId(null);
+      localStorage.setItem('vidfast:last-project', canvas.project_id);
+      localStorage.setItem('vidfast:last-canvas', canvas.id);
+      setLocation({
+        page: 'canvas', projectId: canvas.project_id, canvasId: canvas.id,
+      });
       setSaveLabel('已保存');
     } finally {
       setBusy(false);
@@ -355,6 +415,10 @@ export function App() {
       setBootstrap((value) => value ? {
         ...value, projects: [...(value.projects ?? []), project],
       } : value);
+      localStorage.setItem('vidfast:last-project', project.id);
+      localStorage.removeItem('vidfast:last-canvas');
+      setLocation({ page: 'project', projectId: project.id });
+      setSaveLabel('项目主页');
     } finally {
       setBusy(false);
     }
@@ -371,16 +435,25 @@ export function App() {
     } : value);
   }
 
-  async function createCanvas(projectId: string, title: string) {
+  async function createCanvas(
+    projectId: string,
+    kind: CanvasKind,
+    title: string,
+  ) {
     const api = apiRef.current;
     if (!api) return;
     setBusy(true);
     try {
-      const canvas = await api.createCanvas(projectId, title);
+      const canvas = await api.createCanvas(projectId, title, kind);
       updateBootstrapCanvas(canvas);
       revisionRef.current = canvas.revision;
       latestDraftRef.current = canvas;
       dispatch({ type: 'load', canvas });
+      localStorage.setItem('vidfast:last-project', canvas.project_id);
+      localStorage.setItem('vidfast:last-canvas', canvas.id);
+      setLocation({
+        page: 'canvas', projectId: canvas.project_id, canvasId: canvas.id,
+      });
       setSaveLabel('已保存');
     } finally {
       setBusy(false);
@@ -408,17 +481,14 @@ export function App() {
     await api.trashCanvas(canvasId);
     updateBootstrapCanvas(canvas, 'remove');
     if (canvasState.present?.id === canvasId) {
-      const next = bootstrap?.canvases?.find((item) => item.id !== canvasId);
-      if (next) {
-        await selectCanvas(next.id);
-      } else {
-        autosaverRef.current?.cancel();
-        latestDraftRef.current = null;
-        revisionRef.current = 0;
-        dispatch({ type: 'clear' });
-        setSelectedNodeId(null);
-        setSaveLabel('没有画布');
-      }
+      autosaverRef.current?.cancel();
+      latestDraftRef.current = null;
+      revisionRef.current = 0;
+      dispatch({ type: 'clear' });
+      setSelectedNodeId(null);
+      localStorage.removeItem('vidfast:last-canvas');
+      setLocation({ page: 'project', projectId: canvas.project_id });
+      setSaveLabel('项目主页');
     }
   }
 
@@ -490,6 +560,14 @@ export function App() {
     setSaveLabel('已保存');
   }
 
+  const selectedProjectId = location.page === 'projects'
+    ? null
+    : location.projectId;
+  const activeProject = selectedProjectId === null
+    ? null
+    : (bootstrap?.projects ?? []).find(
+      (project) => project.id === selectedProjectId) ?? null;
+
   return (
     <div className="canvas-app">
       <header className="canvas-header">
@@ -515,20 +593,18 @@ export function App() {
           <button type="button" onClick={() => window.location.reload()}>重新载入</button>
         </main>
       ) : (
-        <main className="canvas-shell">
+        <main className={location.page === 'canvas' ? 'canvas-shell' : 'project-shell'}>
           <ProjectBrowser
             projects={bootstrap?.projects ?? []}
             canvases={bootstrap?.canvases ?? []}
-            selectedCanvasId={canvasState.present?.id ?? null}
+            selectedProjectId={selectedProjectId}
             busy={busy}
+            onShowProjects={showProjects}
+            onSelectProject={openProject}
             onCreateProject={createProject}
-            onRenameProject={renameProject}
-            onCreateCanvas={createCanvas}
-            onSelectCanvas={selectCanvas}
-            onDuplicateCanvas={duplicateCanvas}
-            onTrashCanvas={trashCanvas}
           />
 
+          {location.page === 'canvas' ? <>
           <section className="canvas-stage" aria-label="节点画布">
             {canvasState.present ? (
               <CanvasWorkspace
@@ -595,6 +671,24 @@ export function App() {
               <><h2>尚未选择节点</h2><p>选中节点后，在这里编辑内容或查看运行状态。</p></>
             )}
           </aside>
+          </> : (
+            <ProjectHome
+              project={activeProject}
+              projects={bootstrap?.projects ?? []}
+              canvases={bootstrap?.canvases ?? []}
+              jobs={bootstrap?.jobs ?? []}
+              busy={busy}
+              onOpenProject={openProject}
+              onCreateCanvas={async (kind, title) => {
+                if (!activeProject) return;
+                await createCanvas(activeProject.id, kind, title);
+              }}
+              onOpenCanvas={selectCanvas}
+              onRenameProject={renameProject}
+              onDuplicateCanvas={duplicateCanvas}
+              onTrashCanvas={trashCanvas}
+            />
+          )}
         </main>
       )}
 

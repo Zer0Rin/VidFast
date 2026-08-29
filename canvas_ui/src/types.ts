@@ -1,6 +1,8 @@
 export type NodeType = 'asset' | 'prompt' | 'video_generation' | 'result';
 export type AssetKind = 'image' | 'video' | 'audio';
 export type ParameterValue = string | number | boolean;
+export type CanvasKind = 'classic' | 'smart';
+export type ComposerMode = 'codex_llm' | 'codex_image' | 'vidfast_video' | 'comfyui';
 
 export interface Point {
   x: number;
@@ -60,19 +62,36 @@ export interface CanvasEdge {
 
 export interface CanvasDocument {
   title: string;
+  composer?: SmartComposerState | null;
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   viewport: CanvasViewport;
 }
 
 export interface CanvasRecord extends CanvasDocument {
-  schema_version: 1;
+  schema_version: 2;
   id: string;
   project_id: string;
+  kind: CanvasKind;
+  codex_binding: CodexBinding;
+  composer: SmartComposerState | null;
   revision: number;
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
+}
+
+export interface CodexBinding {
+  status: 'unbound' | 'prompt_ready' | 'handed_off';
+  prompt_version: number;
+  last_handoff_at: number | null;
+}
+
+export interface SmartComposerState {
+  mode: ComposerMode;
+  prompt: string;
+  parameters: Record<string, ParameterValue>;
+  selected_asset_ids: string[];
 }
 
 export interface Project {

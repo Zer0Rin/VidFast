@@ -259,3 +259,81 @@ button { cursor: pointer; }
   .flow-toolbar > span { display: none; }
   .flow-toolbar button { padding: 0 6px; }
 }
+
+/* Project workbench */
+.project-shell { height: calc(100vh - 58px); display: grid; grid-template-columns: 224px minmax(0, 1fr); }
+.project-shell .project-rail { min-height: 0; overflow: auto; }
+.project-index-link, .project-list-item {
+  width: 100%; display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center;
+  gap: 10px; margin: 6px 0; padding: 9px 8px; border: 1px solid transparent;
+  border-radius: 10px; background: transparent; text-align: left;
+}
+.project-index-link { margin-top: 18px; }
+.project-index-link:hover, .project-list-item:hover { background: rgba(255, 255, 255, .58); }
+.project-index-link.selected, .project-list-item.selected { border-color: #c5d4dc; background: var(--paper); box-shadow: 0 7px 20px rgba(24, 37, 51, .05); }
+.project-index-link .project-index { font-size: 7px; }
+.project-index-link strong, .project-index-link small, .project-list-item strong, .project-list-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-index-link strong, .project-list-item strong { font-size: 11px; }
+.project-index-link small, .project-list-item small { margin-top: 4px; color: var(--muted); font-size: 8px; }
+.project-list { margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line); }
+.project-create-form { position: sticky; bottom: 0; margin: 20px 0 0; padding: 12px 0 2px; border-top: 1px solid var(--line); background: #f5f8f9; }
+.project-create-form button { padding: 0 9px; }
+
+.project-home { min-width: 0; overflow: auto; padding: clamp(28px, 5vw, 68px); background: var(--paper); }
+.project-home-header { display: flex; align-items: end; justify-content: space-between; gap: 36px; padding-bottom: 25px; border-bottom: 1px solid var(--line); }
+.project-home-header > div:first-child > span, .launcher-copy > span { color: var(--blue); font: 700 9px/1 "SFMono-Regular", monospace; letter-spacing: .14em; }
+.project-home-header h1 { margin: 9px 0 0; font: 650 clamp(27px, 4vw, 48px)/1 "Avenir Next", sans-serif; letter-spacing: -.035em; }
+.project-home-header > p { width: min(390px, 44%); margin: 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
+.project-summary { display: flex; align-items: center; gap: 20px; }
+.project-summary > span { color: var(--muted); font-size: 9px; white-space: nowrap; }
+.project-summary strong { display: block; margin-bottom: 3px; color: var(--ink); font: 550 22px/1 "Avenir Next", sans-serif; }
+.project-summary button { min-height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; background: white; color: var(--blue); font-size: 9px; }
+.project-contact-sheet, .canvas-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-top: 28px; }
+.project-contact-sheet > button { position: relative; min-height: 190px; overflow: hidden; padding: 26px 24px; border: 1px solid #cbd5db; border-radius: 12px; background: #f1f5f7; text-align: left; }
+.contact-strip { position: absolute; top: 0; right: 0; bottom: 0; width: 13px; background: repeating-linear-gradient(180deg, var(--ink) 0 13px, transparent 13px 19px); opacity: .75; }
+.project-contact-sheet small { color: var(--muted); font: 600 9px/1 "SFMono-Regular", monospace; }
+.project-contact-sheet strong { display: block; margin-top: 43px; font: 650 19px/1.25 "Avenir Next", sans-serif; }
+.project-contact-sheet b { position: absolute; bottom: 24px; left: 24px; color: var(--blue); font-size: 9px; }
+.project-contact-sheet > button:hover { border-color: #9cb1bd; background: #eaf0f3; transform: translateY(-2px); }
+
+.project-empty-copy { display: grid; justify-items: start; margin: 34px 0 0; padding: 34px 0 6px; }
+.project-empty-copy .splice-sample { margin: 0; }
+.project-empty-copy strong { margin-top: 18px; font: 650 18px/1.3 "Avenir Next", sans-serif; }
+.project-empty-copy p { max-width: 520px; margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.65; }
+.canvas-card { overflow: hidden; border: 1px solid #cbd5db; border-top: 4px solid var(--blue); border-radius: 11px; background: #f8fafb; }
+.canvas-card.smart { border-top-color: var(--amber); }
+.canvas-card-open { width: 100%; min-height: 126px; padding: 20px; border: 0; background: transparent; text-align: left; }
+.canvas-card-open > span { color: var(--muted); font: 700 8px/1 "SFMono-Regular", monospace; letter-spacing: .1em; }
+.canvas-card-open strong { display: block; margin-top: 25px; font: 650 15px/1.3 "Avenir Next", sans-serif; }
+.canvas-card-open small { display: block; margin-top: 7px; color: var(--muted); font-size: 9px; }
+.canvas-card footer { display: flex; justify-content: flex-end; gap: 5px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.canvas-card footer button { min-height: 27px; border: 0; background: transparent; color: var(--blue); font-size: 8px; }
+
+.canvas-launcher { margin-top: 38px; padding-top: 28px; border-top: 1px solid var(--line); }
+.launcher-copy { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(240px, .8fr); gap: 10px 40px; }
+.launcher-copy > span { grid-column: 1 / -1; }
+.launcher-copy h2 { margin: 0; font: 650 20px/1.25 "Avenir Next", sans-serif; }
+.launcher-copy p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.65; }
+.canvas-title-field { display: grid; gap: 6px; max-width: 460px; margin-top: 20px; color: var(--muted); font-size: 9px; }
+.canvas-title-field input { min-height: 38px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; background: white; font-size: 11px; }
+.launcher-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 13px; }
+.launcher-choice { position: relative; min-height: 155px; overflow: hidden; padding: 22px 54px 20px 22px; border: 1px solid #bfccd3; border-radius: 11px; background: #edf3f6; text-align: left; }
+.launcher-choice.smart { background: #f7f1e6; }
+.launcher-film { position: absolute; top: 0; right: 0; bottom: 0; width: 15px; background: repeating-linear-gradient(180deg, var(--blue) 0 12px, transparent 12px 17px); }
+.launcher-choice.smart .launcher-film { background: repeating-linear-gradient(180deg, var(--amber) 0 12px, transparent 12px 17px); }
+.launcher-choice small { color: var(--muted); font: 700 8px/1 "SFMono-Regular", monospace; letter-spacing: .1em; }
+.launcher-choice strong { display: block; margin-top: 19px; font: 650 16px/1.2 "Avenir Next", sans-serif; }
+.launcher-choice p { max-width: 430px; margin: 8px 0 0; color: #586975; font-size: 10px; line-height: 1.55; }
+.launcher-choice b { position: absolute; right: 30px; bottom: 18px; color: var(--blue); font-size: 16px; }
+.launcher-choice.smart b { color: #96671d; }
+.launcher-choice:hover { border-color: #8ca6b4; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(24, 37, 51, .08); }
+.launcher-choice:disabled { cursor: wait; opacity: .6; transform: none; }
+
+@media (max-width: 760px) {
+  .project-shell { grid-template-columns: 1fr; }
+  .project-shell .project-rail { display: block; max-height: 240px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .project-home { padding: 28px 18px; }
+  .project-home-header { align-items: start; flex-direction: column; gap: 20px; }
+  .project-home-header > p { width: 100%; }
+  .launcher-copy, .launcher-choices { grid-template-columns: 1fr; }
+}

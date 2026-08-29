@@ -40,8 +40,12 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
   await page.goto('/canvas/');
   await expect(page.getByRole('link', { name: '快速生成', exact: true })).toHaveAttribute('href', '/');
 
-  await page.getByPlaceholder('新画布标题').fill('浏览器验收画布');
-  await page.getByRole('button', { name: '创建', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '项目' })).toBeVisible();
+  await page.getByPlaceholder('新项目名称').fill('浏览器验收项目');
+  await page.getByRole('button', { name: '创建项目' }).click();
+  await expect(page.getByRole('heading', { name: '浏览器验收项目' })).toBeVisible();
+  await page.getByLabel('画布标题').fill('浏览器验收画布');
+  await page.getByRole('button', { name: '新建普通画布' }).click();
   await expect(page.locator('.flow-toolbar').getByText('浏览器验收画布')).toBeVisible();
 
   const fixture = readFileSync(new URL('./fixtures/reference.png.b64', import.meta.url), 'utf8').trim();

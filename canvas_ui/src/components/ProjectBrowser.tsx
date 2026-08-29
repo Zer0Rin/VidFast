@@ -5,65 +5,72 @@ import type { CanvasRecord, Project } from '../types';
 interface ProjectBrowserProps {
   projects: Project[];
   canvases: CanvasRecord[];
-  selectedCanvasId: string | null;
+  selectedProjectId: string | null;
   busy: boolean;
+  onShowProjects: () => Promise<void>;
+  onSelectProject: (projectId: string) => Promise<void>;
   onCreateProject: (name: string) => Promise<void>;
-  onRenameProject: (projectId: string, name: string) => Promise<void>;
-  onCreateCanvas: (projectId: string, title: string) => Promise<void>;
-  onSelectCanvas: (canvasId: string) => Promise<void>;
-  onDuplicateCanvas: (canvasId: string) => Promise<void>;
-  onTrashCanvas: (canvasId: string) => Promise<void>;
 }
 
-export function ProjectBrowser(props: ProjectBrowserProps) {
+export function ProjectBrowser({
+  projects,
+  canvases,
+  selectedProjectId,
+  busy,
+  onShowProjects,
+  onSelectProject,
+  onCreateProject,
+}: ProjectBrowserProps) {
   const [projectName, setProjectName] = useState('');
-  const [canvasTitle, setCanvasTitle] = useState('');
-  const [projectId, setProjectId] = useState(props.projects[0]?.id ?? 'default');
-
-  const visibleCanvases = props.canvases.filter((canvas) =>
-    canvas.project_id === projectId);
 
   return (
-    <aside className="project-rail" aria-label="项目与画布">
-      <div className="rail-heading"><span>项目架</span><span>{props.canvases.length}</span></div>
-      <label className="rail-select">
-        当前项目
-        <select value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-          {props.projects.map((project) => (
-            <option key={project.id} value={project.id}>{project.name}</option>
-          ))}
-        </select>
-      </label>
-      <div className="rail-inline-form">
-        <input value={projectName} onChange={(event) => setProjectName(event.target.value)} placeholder="新项目名称" maxLength={60} />
-        <button type="button" disabled={props.busy || !projectName.trim()} onClick={() => {
-          void props.onCreateProject(projectName.trim()).then(() => setProjectName(''));
-        }}>新建</button>
+    <aside className="project-rail" aria-label="项目">
+      <div className="rail-heading">
+        <span>项目架</span>
+        <span>{projects.length}</span>
       </div>
-      <button className="rail-rename" type="button" disabled={props.busy} onClick={() => {
-        const current = props.projects.find((project) => project.id === projectId);
-        const name = window.prompt('项目新名称', current?.name ?? '');
-        if (name?.trim()) void props.onRenameProject(projectId, name.trim());
-      }}>重命名当前项目</button>
-      <div className="rail-inline-form canvas-create">
-        <input value={canvasTitle} onChange={(event) => setCanvasTitle(event.target.value)} placeholder="新画布标题" maxLength={80} />
-        <button type="button" disabled={props.busy || !canvasTitle.trim()} onClick={() => {
-          void props.onCreateCanvas(projectId, canvasTitle.trim()).then(() => setCanvasTitle(''));
-        }}>创建</button>
-      </div>
-      <div className="canvas-list">
-        {visibleCanvases.map((canvas) => (
-          <div className={canvas.id === props.selectedCanvasId ? 'canvas-list-item selected' : 'canvas-list-item'} key={canvas.id}>
-            <button type="button" onClick={() => void props.onSelectCanvas(canvas.id)}>
-              <strong>{canvas.title}</strong><small>修订 {canvas.revision}</small>
+      <button
+        className={selectedProjectId === null ? 'project-index-link selected' : 'project-index-link'}
+        type="button"
+        onClick={() => void onShowProjects()}
+      >
+        <span className="project-index" aria-hidden="true">ALL</span>
+        <span><strong>所有项目</strong><small>选择或新建一个创作项目</small></span>
+      </button>
+      <div className="project-list">
+        {projects.map((project, index) => {
+          const count = canvases.filter((canvas) => canvas.project_id === project.id).length;
+          return (
+            <button
+              className={project.id === selectedProjectId ? 'project-list-item selected' : 'project-list-item'}
+              type="button"
+              key={project.id}
+              onClick={() => void onSelectProject(project.id)}
+            >
+              <span className="project-index" aria-hidden="true">
+                {String(index + 1).padStart(2, '0')}
+              </span>
+              <span><strong>{project.name}</strong><small>{count} 张画布</small></span>
             </button>
-            <div>
-              <button type="button" aria-label={`复制 ${canvas.title}`} onClick={() => void props.onDuplicateCanvas(canvas.id)}>⧉</button>
-              <button type="button" aria-label={`移入回收站 ${canvas.title}`} onClick={() => void props.onTrashCanvas(canvas.id)}>×</button>
-            </div>
-          </div>
-        ))}
-        {visibleCanvases.length === 0 && <p className="rail-empty">这个项目还没有画布。</p>}
+          );
+        })}
+      </div>
+      <div className="rail-inline-form project-create-form">
+        <input
+          value={projectName}
+          onChange={(event) => setProjectName(event.target.value)}
+          placeholder="新项目名称"
+          maxLength={60}
+        />
+        <button
+          type="button"
+          disabled={busy || !projectName.trim()}
+          onClick={() => {
+            const name = projectName.trim();
+            if (!name) return;
+            void onCreateProject(name).then(() => setProjectName(''));
+          }}
+        >创建项目</button>
       </div>
     </aside>
   );

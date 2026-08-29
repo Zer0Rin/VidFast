@@ -2,6 +2,7 @@ import type {
   AssetRecord,
   CanvasBootstrap,
   CanvasDocument,
+  CanvasKind,
   CanvasRecord,
   PendingResult,
   PreparedRun,
@@ -116,10 +117,15 @@ export class CanvasApi {
     return response.canvases;
   }
 
-  async createCanvas(projectId: string, title: string): Promise<CanvasRecord> {
+  async createCanvas(
+    projectId: string,
+    title: string,
+    kind: CanvasKind = 'classic',
+  ): Promise<CanvasRecord> {
     return this.json<CanvasRecord>('/api/canvas/canvases', 'POST', {
       project_id: projectId,
       title,
+      kind,
     });
   }
 

@@ -1691,9 +1691,14 @@ def _handler_for(app):
                 return True
             if path == "/api/canvas/canvases":
                 payload = self._json_object()
+                unexpected = set(payload) - {"project_id", "title", "kind"}
+                if unexpected or not {"project_id", "title"}.issubset(payload):
+                    raise WebUIError(
+                        "validation_error", "创建画布请求字段无效")
                 self._send_json(201, app.canvas_call(
                     app.canvas_store.create_canvas,
-                    payload.get("project_id"), payload.get("title")))
+                    payload["project_id"], payload["title"],
+                    payload.get("kind", "classic")))
                 return True
             if path == "/api/canvas/assets":
                 body = self._read_body(maximum=MAX_CANVAS_UPLOAD_BYTES)

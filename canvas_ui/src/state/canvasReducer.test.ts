@@ -5,8 +5,13 @@ import { canvasReducer, initialCanvasState } from './canvasReducer';
 
 function record(): CanvasRecord {
   return {
-    schema_version: 1,
+    schema_version: 2,
     id: 'c1', project_id: 'default', title: 'C', revision: 1,
+    kind: 'classic',
+    codex_binding: {
+      status: 'unbound', prompt_version: 1, last_handoff_at: null,
+    },
+    composer: null,
     nodes: [
       { id: 'prompt1', type: 'prompt', position: { x: 0, y: 0 }, data: { text: 'A' } },
       { id: 'gen1', type: 'video_generation', position: { x: 100, y: 0 },

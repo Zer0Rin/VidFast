@@ -36,10 +36,38 @@ describe('CanvasApi', () => {
     expect(init.body).toBe('{"name":"P"}');
   });
 
+  it('sends the selected canvas kind when creating a canvas', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      schema_version: 2, id: 'c1', project_id: 'p1', title: '智能分镜',
+      kind: 'smart', codex_binding: {
+        status: 'unbound', prompt_version: 1, last_handoff_at: null,
+      },
+      composer: null, revision: 0, nodes: [], edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+      created_at: 1, updated_at: 1, deleted_at: null,
+    }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await new CanvasApi('session-1').createCanvas(
+      'p1', '智能分镜', 'smart');
+
+    expect(result.kind).toBe('smart');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/canvas/canvases');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe(
+      '{"project_id":"p1","title":"智能分镜","kind":"smart"}');
+  });
+
   it('preserves the latest safe canvas on a revision conflict', async () => {
     const latest = {
-      schema_version: 1 as const,
+      schema_version: 2 as const,
       id: 'c1', project_id: 'default', title: 'remote', revision: 2,
+      kind: 'classic' as const,
+      codex_binding: {
+        status: 'unbound' as const, prompt_version: 1, last_handoff_at: null,
+      },
+      composer: null,
       nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 },
       created_at: 1, updated_at: 2, deleted_at: null,
     };
