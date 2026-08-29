@@ -17,9 +17,11 @@ python3 vidfast_webui.py
 
 点击页面右上角“连接配置”：
 
-1. 填写 API Base URL。默认是 `https://cephalon.cloud/user-center/v1/model/video`，也可以替换为兼容服务地址。
+1. 填写 API Base URL。默认是 `https://cephalon.cloud/user-center/v1/model/video`；只有实现相同 VidFast 服务协议的地址才能直接替换。
 2. 第一次使用时填写 API Key；以后只改 URL 时可将 Key 留空。
 3. Base URL 保存在 `output/vidfast_webui/settings.json`，API Key 仍保存在 macOS 钥匙串。
+
+更换 Base URL 不会自动适配另一种 API 协议。不同服务商可能采用不同的认证、素材上传、任务创建、查询和结果结构；接入其他来源需要修改源码，参见[接入其他 API 来源](docs/provider-extension.md)。
 
 修改 Base URL 只影响之后创建的任务；任务栏中已有任务继续使用提交时的地址查询。也可在启动时指定初始地址：
 
@@ -343,6 +345,12 @@ H3 会同时兼容平台结果中的 `MediaUrl` 和 `FileUrl`；只有两者都�
 所有注册参数都会先应用注册表默认值，再进入 provider 映射。`enabled_only` 的 `false` 会省略目标字段；可空值为 `null` 时同样不发送。其余编码会把默认值或用户显式值写到声明的位置。
 
 注册表只描述数据和已知协议能力；如果新模型使用不同的请求、上传、轮询或结果结构，仍需新增并注册 Python 适配器，不能只修改 JSON。修改注册表后需重启 WebUI 才会重新加载。
+
+### 用户本地定制 Provider
+
+如果目标服务商没有使用现有协议，请不要只替换 Key、Base URL 或复制注册表条目。将服务商的官方 API 文档交给你自己的 Codex，并要求它先完整阅读 [`skills/provider-extension/SKILL.md`](skills/provider-extension/SKILL.md)。完整准备流程和责任边界见[接入其他 API 来源](docs/provider-extension.md)。
+
+这类改动会直接修改你下载的 VidFast 源码，属于用户本地定制，不代表 VidFast 官方支持该服务商。Skill 会要求 Codex 保留凭据保护、付费任务恢复、响应脱敏、临时素材清理和完整离线测试。
 
 ## 离线测试
 
