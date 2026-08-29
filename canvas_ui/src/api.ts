@@ -9,6 +9,7 @@ import type {
   PublicJob,
   ResultReconciliation,
   RunSnapshot,
+  SubmitRunRequest,
 } from './types';
 
 interface ApiErrorPayload {
@@ -196,18 +197,25 @@ export class CanvasApi {
   }
 
   async prepareRun(canvasId: string, nodeId: string): Promise<PreparedRun> {
-    return this.json<PreparedRun>('/api/canvas/runs/prepare', 'POST', {
+    const wire = await this.json<Omit<PreparedRun, 'confirmation_token'> & {
+      token: string;
+    }>('/api/canvas/runs/prepare', 'POST', {
       canvas_id: canvasId,
       node_id: nodeId,
     });
+    const { token, ...prepared } = wire;
+    return { ...prepared, confirmation_token: token };
   }
 
-  async submitRun(token: string, snapshot: RunSnapshot): Promise<{
+  async submitRun(request: SubmitRunRequest): Promise<{
     job_id: string;
     run_id: string;
     status: 'queued';
   }> {
-    return this.json('/api/canvas/runs/submit', 'POST', { token, snapshot });
+    return this.json('/api/canvas/runs/submit', 'POST', {
+      token: request.confirmation_token,
+      snapshot: request.snapshot,
+    });
   }
 
   async pendingResults(canvasId: string): Promise<PendingResult[]> {
@@ -231,5 +239,14 @@ export class CanvasApi {
   async listJobs(): Promise<PublicJob[]> {
     const response = await this.json<{ jobs: PublicJob[] }>('/api/jobs');
     return response.jobs;
+  }
+
+  async refreshJob(jobId: string): Promise<PublicJob> {
+    return this.json<PublicJob>(
+      `/api/jobs/${encodeURIComponent(jobId)}/refresh`, 'POST');
+  }
+
+  async deleteJob(jobId: string): Promise<void> {
+    return this.json<void>(`/api/jobs/${encodeURIComponent(jobId)}`, 'DELETE');
   }
 }

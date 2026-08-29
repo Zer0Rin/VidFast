@@ -128,6 +128,7 @@ export interface PublicJob {
   model?: string | null;
   prompt?: string | null;
   task_id?: string | null;
+  source_url?: string | null;
   media_url?: string | null;
   error?: string | null;
   created_at?: number | null;
@@ -162,7 +163,7 @@ export interface RunSnapshot {
 }
 
 export interface PreparedRun {
-  token: string;
+  confirmation_token: string;
   expires_at: number;
   snapshot: RunSnapshot;
   request: Record<string, unknown>;
@@ -172,8 +173,22 @@ export interface PreparedRun {
     prompt: string;
     parameters: Record<string, ParameterValue>;
     assets: Array<{ label: string; name: string; role: string }>;
+    media_reports: Array<{
+      label: string;
+      name: string;
+      kind: AssetKind;
+      mime_type: string;
+      size: number;
+    }>;
+    warnings: string[];
+    estimated_extra_image_cost: number;
     billing_note?: string | null;
   };
+}
+
+export interface SubmitRunRequest {
+  confirmation_token: string;
+  snapshot: RunSnapshot;
 }
 
 export interface PendingResult {

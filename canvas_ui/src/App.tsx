@@ -1,16 +1,24 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { CanvasApi, CanvasApiError } from './api';
+import { ConfirmRunDialog } from './components/ConfirmRunDialog';
 import { ConflictDialog } from './components/ConflictDialog';
 import { NodeInspector } from './components/NodeInspector';
 import { ProjectBrowser } from './components/ProjectBrowser';
+import { TaskDrawer } from './components/TaskDrawer';
 import { CanvasWorkspace } from './editor/CanvasWorkspace';
 import { createAutosaver, type Autosaver } from './state/autosave';
 import { canvasReducer, initialCanvasState } from './state/canvasReducer';
+import {
+  CanvasRunController,
+  RunControllerError,
+  type RunConfirmation,
+} from './state/runController';
 import type {
   CanvasBootstrap,
   CanvasDocument,
   CanvasRecord,
+  PublicJob,
 } from './types';
 
 function documentOf(canvas: CanvasRecord): CanvasDocument {
@@ -39,11 +47,17 @@ export function App() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [saveLabel, setSaveLabel] = useState('正在装载');
   const [conflict, setConflict] = useState<ConflictState | null>(null);
+  const [runConfirmation, setRunConfirmation] = useState<RunConfirmation | null>(null);
+  const [runSubmitting, setRunSubmitting] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
   const [canvasState, dispatch] = useReducer(canvasReducer, initialCanvasState);
   const apiRef = useRef<CanvasApi | null>(null);
+  const runControllerRef = useRef<CanvasRunController | null>(null);
   const autosaverRef = useRef<Autosaver<CanvasRecord, CanvasRecord> | null>(null);
   const latestDraftRef = useRef<CanvasRecord | null>(null);
   const revisionRef = useRef(0);
+  const dirtyRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -54,6 +68,10 @@ export function App() {
         const privateBootstrap = await api.bootstrapPrivate();
         if (!active) return;
         apiRef.current = api;
+        runControllerRef.current = new CanvasRunController(api, () => {
+          const draft = latestDraftRef.current;
+          return draft ? JSON.stringify(documentOf(draft)) : '';
+        });
         setBootstrap(privateBootstrap);
         const first = privateBootstrap.canvases?.[0];
         if (first) {
@@ -117,11 +135,45 @@ export function App() {
 
   useEffect(() => {
     latestDraftRef.current = canvasState.present;
+    dirtyRef.current = canvasState.dirty;
     if (canvasState.dirty && canvasState.present) {
       setSaveLabel('有未保存更改');
       autosaverRef.current?.schedule(canvasState.present);
     }
   }, [canvasState.present, canvasState.dirty]);
+
+  useEffect(() => {
+    if (!bootstrap?.session_token) return undefined;
+    let cancelled = false;
+    let timer: number | undefined;
+    async function poll() {
+      const api = apiRef.current;
+      if (!api) return;
+      let delay = 15_000;
+      try {
+        const jobs = await api.listJobs();
+        if (cancelled) return;
+        setBootstrap((value) => value ? { ...value, jobs } : value);
+        if (jobs.some((job) => ['queued', 'submitting', 'running', 'downloading'].includes(
+          job.status ?? ''))) {
+          delay = 2_500;
+        }
+        const canvasId = latestDraftRef.current?.id;
+        if (canvasId && !dirtyRef.current) await reconcileResults(canvasId);
+      } catch (error) {
+        if (!cancelled) {
+          setRunError(error instanceof Error ? error.message : '任务状态读取失败');
+        }
+      } finally {
+        if (!cancelled) timer = window.setTimeout(() => void poll(), delay);
+      }
+    }
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [bootstrap?.session_token]);
 
   useEffect(() => {
     if (!canvasState.dirty) return undefined;
@@ -135,6 +187,126 @@ export function App() {
     canvases: bootstrap?.canvases?.length ?? 0,
     jobs: bootstrap?.jobs?.length ?? 0,
   }), [bootstrap]);
+
+  const runStatusByNode = useMemo(() => {
+    const statuses: Record<string, string> = {};
+    const canvasId = canvasState.present?.id;
+    for (const job of bootstrap?.jobs ?? []) {
+      if (job.source === 'canvas' && job.canvas_id === canvasId && job.node_id &&
+          statuses[job.node_id] === undefined) {
+        statuses[job.node_id] = job.status ?? 'unknown';
+      }
+    }
+    return statuses;
+  }, [bootstrap?.jobs, canvasState.present?.id]);
+
+  async function refreshJobs() {
+    const api = apiRef.current;
+    if (!api) return [];
+    const jobs = await api.listJobs();
+    setBootstrap((value) => value ? { ...value, jobs } : value);
+    return jobs;
+  }
+
+  async function reconcileResults(canvasId: string) {
+    const controller = runControllerRef.current;
+    if (!controller || latestDraftRef.current?.id !== canvasId) return;
+    try {
+      const saved = await controller.reconcile(canvasId, revisionRef.current);
+      if (!saved || latestDraftRef.current?.id !== canvasId) return;
+      if (dirtyRef.current) {
+        const local = latestDraftRef.current;
+        if (local) setConflict({ latest: saved, local });
+        return;
+      }
+      revisionRef.current = saved.revision;
+      latestDraftRef.current = saved;
+      dispatch({ type: 'load', canvas: saved });
+      updateBootstrapCanvas(saved);
+      setSaveLabel('已保存');
+    } catch (error) {
+      if (error instanceof CanvasApiError &&
+          error.code === 'canvas_conflict' && error.latest) {
+        const local = latestDraftRef.current;
+        if (local) setConflict({ latest: error.latest, local });
+        return;
+      }
+      throw error;
+    }
+  }
+
+  async function startRun(nodeId: string) {
+    const controller = runControllerRef.current;
+    const canvas = latestDraftRef.current;
+    if (!controller || !canvas) return;
+    setRunError(null);
+    try {
+      await autosaverRef.current?.flush();
+      const confirmation = await controller.prepare(canvas.id, nodeId);
+      setRunConfirmation(confirmation);
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '运行预检失败');
+    }
+  }
+
+  async function confirmRun() {
+    const controller = runControllerRef.current;
+    const confirmation = runConfirmation;
+    if (!controller || !confirmation || runSubmitting) return;
+    setRunSubmitting(true);
+    setRunError(null);
+    try {
+      await controller.confirm(confirmation);
+      setRunConfirmation(null);
+      await refreshJobs();
+    } catch (error) {
+      setRunConfirmation(null);
+      if (error instanceof RunControllerError &&
+          error.code === 'confirmation_expired') {
+        await startRun(confirmation.prepared.snapshot.node_id);
+      } else {
+        setRunError(error instanceof Error ? error.message : '付费任务提交失败');
+      }
+    } finally {
+      setRunSubmitting(false);
+    }
+  }
+
+  function cancelRun() {
+    if (runConfirmation) runControllerRef.current?.cancel(runConfirmation);
+    setRunConfirmation(null);
+    setRunError(null);
+  }
+
+  async function refreshTask(jobId: string) {
+    const api = apiRef.current;
+    if (!api) return;
+    try {
+      await api.refreshJob(jobId);
+      await refreshJobs();
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '任务刷新失败');
+    }
+  }
+
+  async function deleteTask(jobId: string) {
+    const api = apiRef.current;
+    if (!api || !window.confirm('删除这条本地任务记录？已下载的视频文件不会被删除。')) return;
+    try {
+      await api.deleteJob(jobId);
+      await refreshJobs();
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '任务记录删除失败');
+    }
+  }
+
+  async function goToCanvasTask(job: PublicJob) {
+    if (!job.canvas_id || !job.node_id) return;
+    await selectCanvas(job.canvas_id);
+    setSelectedNodeId(job.node_id);
+    setFocusNodeId(job.node_id);
+    setTasksOpen(false);
+  }
 
   async function selectCanvas(canvasId: string) {
     const api = apiRef.current;
@@ -361,7 +533,10 @@ export function App() {
                   latestDraftRef.current = canvas;
                   dispatch({ type: 'replace-graph', canvas, ...options });
                 }}
-                onSelectNode={setSelectedNodeId}
+                onSelectNode={(nodeId) => {
+                  setSelectedNodeId(nodeId);
+                  setFocusNodeId(null);
+                }}
                 onUndo={() => dispatch({ type: 'undo' })}
                 onRedo={() => dispatch({ type: 'redo' })}
                 canUndo={canvasState.past.length > 0}
@@ -379,6 +554,9 @@ export function App() {
                   } : value);
                   return asset;
                 }}
+                onRunGeneration={(nodeId) => void startRun(nodeId)}
+                runStatusByNode={runStatusByNode}
+                focusNodeId={focusNodeId}
               />
             ) : (
               <div className="canvas-surface">
@@ -416,10 +594,28 @@ export function App() {
         </main>
       )}
 
-      <aside className={`task-drawer ${tasksOpen ? 'open' : ''}`} aria-hidden={!tasksOpen}>
-        <div><strong>全局任务</strong><span>{counts.jobs} 条本地记录</span></div>
-        <button type="button" onClick={() => setTasksOpen(false)}>关闭</button>
-      </aside>
+      {runError && !runConfirmation && (
+        <p className="run-error-toast" role="alert">
+          {runError}<button type="button" onClick={() => setRunError(null)}>关闭</button>
+        </p>
+      )}
+      <TaskDrawer
+        open={tasksOpen}
+        jobs={bootstrap?.jobs ?? []}
+        onClose={() => setTasksOpen(false)}
+        onRefresh={(jobId) => void refreshTask(jobId)}
+        onDelete={(jobId) => void deleteTask(jobId)}
+        onGoToCanvas={(job) => void goToCanvasTask(job)}
+      />
+      {runConfirmation && (
+        <ConfirmRunDialog
+          confirmation={runConfirmation}
+          submitting={runSubmitting}
+          error={runError}
+          onConfirm={() => void confirmRun()}
+          onCancel={cancelRun}
+        />
+      )}
       {conflict && (
         <ConflictDialog
           latest={conflict.latest}

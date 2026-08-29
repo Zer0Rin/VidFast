@@ -716,7 +716,7 @@ git commit -m "feat: import canvas assets and edit model parameters"
 - Consumes: prepare/submit/pending-result endpoints, `/api/jobs`, and canvas autosave.
 - Produces: explicit two-stage paid submission, node/global task status synchronization, and idempotent result-node creation.
 
-- [ ] **Step 1: Write failing run-controller tests**
+- [x] **Step 1: Write failing run-controller tests**
 
 Test this sequence with mocked `CanvasApi`:
 
@@ -732,21 +732,21 @@ expect(api.submitRun).toHaveBeenCalledWith({
 
 Add tests that editing the node after prepare invalidates the dialog, double-clicking confirm sends one submit, cancel sends none, 409 confirmation expiry returns to prepare state, and a succeeded job produces one result reconciliation call across repeated polls.
 
-- [ ] **Step 2: Implement the confirmation dialog**
+- [x] **Step 2: Implement the confirmation dialog**
 
 Display server-provided model label, prompt, asset labels/roles, normalized parameters, media reports, warnings, and estimated extra-image cost. The primary button text is `确认并生成`; cancel is `返回修改`. Disable confirm while submitting. Never reconstruct prices from client literals.
 
-- [ ] **Step 3: Implement the task bridge**
+- [x] **Step 3: Implement the task bridge**
 
 Poll `/api/jobs` every 2.5 seconds while any job is active and every 15 seconds otherwise, matching the quick workspace. Match canvas jobs by `canvas_id`, `node_id`, and `run_id`. Keep the latest run status in ephemeral UI state; do not write transient provider status into the canvas document.
 
 `TaskDrawer` shows quick and canvas tasks from the same list. Canvas task rows include a `回到画布` action that selects the project/canvas and centers the generation node. Existing refresh/delete semantics remain unchanged.
 
-- [ ] **Step 4: Implement result reconciliation**
+- [x] **Step 4: Implement result reconciliation**
 
 On canvas load and after a task becomes succeeded, call pending-results. For each item, call the result endpoint with the current revision; update local document from the returned authoritative canvas. A 409 triggers the existing conflict flow. Use deterministic backend result IDs, so retry after network loss cannot duplicate a result node.
 
-- [ ] **Step 5: Run tests, rebuild, and commit**
+- [x] **Step 5: Run tests, rebuild, and commit**
 
 Run: `cd canvas_ui && npm test && npm run build`
 

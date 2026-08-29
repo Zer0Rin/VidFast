@@ -23,7 +23,10 @@ import { AssetImporter } from '../components/AssetImporter';
 import { AssetNode } from '../nodes/AssetNode';
 import { PromptNode } from '../nodes/PromptNode';
 import { ResultNode } from '../nodes/ResultNode';
-import { VideoGenerationNode } from '../nodes/VideoGenerationNode';
+import {
+  GenerationRuntimeContext,
+  VideoGenerationNode,
+} from '../nodes/VideoGenerationNode';
 import { validateConnection } from './connectionRules';
 import type { ConnectionLike } from './connectionRules';
 
@@ -48,6 +51,9 @@ interface CanvasWorkspaceProps {
   onAddPrompt: () => void;
   onAddGeneration: () => void;
   onImportAsset: (projectId: string, file: File) => Promise<AssetRecord>;
+  onRunGeneration: (nodeId: string) => void;
+  runStatusByNode: Record<string, string>;
+  focusNodeId: string | null;
 }
 
 function Editor({
@@ -61,17 +67,31 @@ function Editor({
   onAddPrompt,
   onAddGeneration,
   onImportAsset,
+  onRunGeneration,
+  runStatusByNode,
+  focusNodeId,
 }: CanvasWorkspaceProps) {
   const [nodes, setNodes] = useNodesState<CanvasNode>(canvas.nodes);
   const [edges, setEdges] = useEdgesState<CanvasEdge>(canvas.edges);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const dragBase = useRef<CanvasRecord | null>(null);
-  const { screenToFlowPosition } = useReactFlow<CanvasNode, CanvasEdge>();
+  const { screenToFlowPosition, setCenter } = useReactFlow<CanvasNode, CanvasEdge>();
 
   useEffect(() => {
     setNodes(canvas.nodes);
     setEdges(canvas.edges);
   }, [canvas.id, canvas.revision, canvas.nodes, canvas.edges]);
+
+  useEffect(() => {
+    if (!focusNodeId) return;
+    const node = nodes.find((item) => item.id === focusNodeId);
+    if (node) {
+      void setCenter(node.position.x + 104, node.position.y + 80, {
+        zoom: 1,
+        duration: 300,
+      });
+    }
+  }, [focusNodeId, nodes, setCenter]);
 
   function publish(nextNodes: CanvasNode[], nextEdges: CanvasEdge[],
                    recordHistory: boolean, historyBase?: CanvasRecord) {
@@ -162,24 +182,29 @@ function Editor({
           publish(next, edges, true);
         }}
       />
-      <ReactFlow<CanvasNode, CanvasEdge>
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        onNodesChange={handleNodesChange}
-        onEdgesChange={handleEdgesChange}
-        onConnect={handleConnect}
-        isValidConnection={(connection) => verdict(connection).ok}
-        onNodeClick={(_event, node) => onSelectNode(node.id)}
-        onPaneClick={() => onSelectNode(null)}
-        fitView
-        minZoom={0.2}
-        maxZoom={2}
-        deleteKeyCode={['Backspace', 'Delete']}
-      >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#9baab3" />
-        <Controls showInteractive={false} position="bottom-left" />
-      </ReactFlow>
+      <GenerationRuntimeContext.Provider value={{
+        onRun: onRunGeneration,
+        statusByNode: runStatusByNode,
+      }}>
+        <ReactFlow<CanvasNode, CanvasEdge>
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={handleNodesChange}
+          onEdgesChange={handleEdgesChange}
+          onConnect={handleConnect}
+          isValidConnection={(connection) => verdict(connection).ok}
+          onNodeClick={(_event, node) => onSelectNode(node.id)}
+          onPaneClick={() => onSelectNode(null)}
+          fitView
+          minZoom={0.2}
+          maxZoom={2}
+          deleteKeyCode={['Backspace', 'Delete']}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#9baab3" />
+          <Controls showInteractive={false} position="bottom-left" />
+        </ReactFlow>
+      </GenerationRuntimeContext.Provider>
     </div>
   );
 }

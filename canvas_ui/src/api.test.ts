@@ -59,4 +59,23 @@ describe('CanvasApi', () => {
       code: 'canvas_conflict', status: 409, latest,
     } satisfies Partial<CanvasApiError>);
   });
+
+  it('maps the browser confirmation name to the backend single-use token field', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      job_id: 'job1', run_id: 'run1', status: 'queued',
+    }, 202));
+    vi.stubGlobal('fetch', fetchMock);
+    const snapshot = {
+      schema_version: 1 as const,
+      canvas_id: 'c1', node_id: 'gen1', run_id: 'run1', canvas_revision: 1,
+      model: 'seedance-2.0', prompt: 'p', parameters: {}, save_name: 'v', assets: [],
+    };
+
+    await new CanvasApi('session-1').submitRun({
+      confirmation_token: 'confirm-1', snapshot,
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ token: 'confirm-1', snapshot });
+  });
 });

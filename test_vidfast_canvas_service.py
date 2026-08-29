@@ -125,6 +125,11 @@ class CanvasRunServiceTests(unittest.TestCase):
         self.assertEqual(prepared["request"]["model"], "seedance-2.0")
         self.assertEqual(prepared["request"]["assets"][0]["role"], "reference")
         self.assertEqual(prepared["asset_ids"], {"canvas_asset_1": "image1"})
+        self.assertEqual(prepared["summary"]["media_reports"][0]["name"],
+                         "face.png")
+        self.assertIn("平台 token", prepared["summary"]["warnings"][0])
+        self.assertEqual(
+            prepared["summary"]["estimated_extra_image_cost"], 0)
         self.assertEqual(len(prepared["token"]), 43)
         rendered = json.dumps(prepared, ensure_ascii=False).lower()
         self.assertNotIn("path", rendered)
@@ -191,6 +196,32 @@ class CanvasRunServiceTests(unittest.TestCase):
 
         with self.assertRaisesRegex(CanvasServiceError, "音频必须搭配"):
             self.service.prepare_run(canvas["id"], "gen1", "session")
+
+    def test_h3_extra_image_cost_is_calculated_in_server_summary(self):
+        images = [self._asset("image", f"face-{index}.png")
+                  for index in range(6)]
+        nodes = [self._node("prompt1", "prompt", {"text": "六张参考图"})]
+        nodes.extend(
+            self._node(f"asset{index}", "asset", {"asset_id": asset["id"]})
+            for index, asset in enumerate(images, 1))
+        nodes.append(self._node("gen1", "video_generation", {
+            "model_id": "minimax-h3",
+            "parameters": {
+                "duration": 5, "resolution": "768P", "aspect_ratio": "16:9",
+                "generate_audio": True, "enhance_prompt": False,
+            },
+        }))
+        edges = [self._edge("edge-prompt", "prompt1", "prompt")]
+        edges.extend(
+            self._edge(f"edge-{index}", f"asset{index}", "reference_image")
+            for index in range(1, 7))
+        canvas = self._save_graph(nodes, edges)
+
+        prepared = self.service.prepare_run(canvas["id"], "gen1", "session")
+
+        self.assertEqual(
+            prepared["summary"]["estimated_extra_image_cost"], 0.2)
+        self.assertIn("额外计费", prepared["summary"]["warnings"][-1])
 
     def test_missing_asset_and_missing_managed_content_are_rejected(self):
         nodes, edges = self._basic_graph()
@@ -295,6 +326,8 @@ class CanvasRunServiceTests(unittest.TestCase):
 
         self.assertTrue(added["created"])
         self.assertEqual(added["result"]["id"], "result-run-safe")
+        self.assertEqual(added["canvas"]["edges"][-1]["sourceHandle"],
+                         "video_result")
         self.assertEqual(added["result"]["data"], {
             "run_id": "run-safe", "task_id": "job1",
             "media_url": "/media/job1", "completed_at": 1100,

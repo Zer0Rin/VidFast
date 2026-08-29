@@ -242,6 +242,7 @@ class CanvasRunService:
         prompt_texts = []
         handle_counts = {}
         assets = []
+        media_reports = []
         kind_counts = {"image": 0, "video": 0, "audio": 0}
         for edge in incoming:
             source_handle = edge.get("sourceHandle")
@@ -285,6 +286,13 @@ class CanvasRunService:
                 "name": asset["display_name"],
                 "label": f"{KIND_LABELS[asset['kind']]} {number}",
             })
+            media_reports.append({
+                "label": f"{KIND_LABELS[asset['kind']]} {number}",
+                "name": asset["display_name"],
+                "kind": asset["kind"],
+                "mime_type": asset["mime_type"],
+                "size": asset["size"],
+            })
         if len(prompt_texts) != 1:
             raise CanvasServiceError(
                 "invalid_graph", "每次运行必须且只能连接一个提示词节点")
@@ -321,12 +329,28 @@ class CanvasRunService:
             "save_name": normalized["save_name"],
             "assets": assets,
         }
-        return canvas, model, snapshot, normalized
+        return canvas, model, snapshot, normalized, media_reports
 
     def prepare_run(self, canvas_id, node_id, session_id):
         run_id = self._id(self.id_factory(), "运行 ID", maximum=100)
-        _canvas, model, snapshot, request = self._normalized_graph(
+        _canvas, model, snapshot, request, media_reports = self._normalized_graph(
             canvas_id, node_id, run_id)
+        warning_rules = model.get("warnings", {})
+        billing_note = warning_rules.get("billing_note")
+        image_count = sum(
+            1 for item in snapshot["assets"] if item["kind"] == "image")
+        cost_after = warning_rules.get("image_cost_after")
+        cost_each = warning_rules.get("image_cost_each")
+        estimated_extra_cost = 0
+        if (type(cost_after) is int and
+                type(cost_each) in {int, float} and image_count > cost_after):
+            estimated_extra_cost = round(
+                (image_count - cost_after) * cost_each, 8)
+        warnings = [billing_note] if billing_note else []
+        if estimated_extra_cost:
+            warnings.append(
+                f"超出 {cost_after} 张的图片预计额外计费 "
+                f"{estimated_extra_cost:g}")
         token, expires_at = self.confirmations.issue(snapshot, session_id)
         return {
             "token": token,
@@ -345,7 +369,10 @@ class CanvasRunService:
                     "label": item["label"], "name": item["name"],
                     "role": item["role"],
                 } for item in snapshot["assets"]],
-                "billing_note": model.get("warnings", {}).get("billing_note"),
+                "media_reports": media_reports,
+                "warnings": warnings,
+                "estimated_extra_image_cost": estimated_extra_cost,
+                "billing_note": billing_note,
             },
         }
 
@@ -534,7 +561,7 @@ class CanvasRunService:
             "id": edge_id,
             "source": generation["id"],
             "target": result_id,
-            "sourceHandle": "output",
+            "sourceHandle": "video_result",
             "targetHandle": "video_result",
         }
         document = {

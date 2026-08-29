@@ -1,4 +1,5 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { createContext, useContext } from 'react';
 
 import type { VideoGenerationNode as VideoGenerationNodeType } from '../types';
 
@@ -11,16 +12,33 @@ const INPUTS = [
   ['reference_audio', '音频'],
 ] as const;
 
+export interface GenerationRuntime {
+  onRun: (nodeId: string) => void;
+  statusByNode: Record<string, string>;
+}
+
+export const GenerationRuntimeContext = createContext<GenerationRuntime>({
+  onRun: () => undefined,
+  statusByNode: {},
+});
+
 export function VideoGenerationNode({
+  id,
   data,
   selected,
 }: NodeProps<VideoGenerationNodeType>) {
+  const runtime = useContext(GenerationRuntimeContext);
+  const status = runtime.statusByNode[id];
   return (
     <article className={`flow-node generation-flow-node ${selected ? 'selected' : ''}`}>
       <span className="node-splice generation" aria-hidden="true" />
       <span className="node-kind">视频生成</span>
       <strong>{data.model_id}</strong>
-      <small>{data.status ? `最近任务 · ${data.status}` : '连线不会自动运行'}</small>
+      <small>{status ? `最近任务 · ${status}` : '连线不会自动运行'}</small>
+      <button className="node-run nodrag" type="button" onClick={(event) => {
+        event.stopPropagation();
+        runtime.onRun(id);
+      }}>生成</button>
       <div className="node-port-list" aria-hidden="true">
         {INPUTS.map(([id, label], index) => (
           <span key={id} style={{ top: 51 + index * 16 }}>
