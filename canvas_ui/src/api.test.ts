@@ -106,4 +106,38 @@ describe('CanvasApi', () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual({ token: 'confirm-1', snapshot });
   });
+
+  it('lists explicit recycle-bin collections', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ projects: [] }))
+      .mockResolvedValueOnce(jsonResponse({ canvases: [] }))
+      .mockResolvedValueOnce(jsonResponse({ assets: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new CanvasApi('session-1');
+
+    await api.listProjects(true);
+    await api.listCanvases('p1', true);
+    await api.listAssets('p1', true);
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/canvas/projects?deleted=true',
+      '/api/canvas/canvases?project_id=p1&deleted=true',
+      '/api/canvas/assets?project_id=p1&deleted=true',
+    ]);
+  });
+
+  it('sends revision-safe canvas lifecycle changes', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({}));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new CanvasApi('session-1');
+
+    await api.renameCanvas('c1', 4, '新标题');
+    await api.moveCanvas('c1', 5, 'p2');
+
+    expect(fetchMock.mock.calls.map((call) => [call[0], JSON.parse(
+      String((call[1] as RequestInit).body))])).toEqual([
+      ['/api/canvas/canvases/c1/rename', { base_revision: 4, title: '新标题' }],
+      ['/api/canvas/canvases/c1/move', { base_revision: 5, project_id: 'p2' }],
+    ]);
+  });
 });

@@ -6,6 +6,7 @@ import { ConflictDialog } from './components/ConflictDialog';
 import { NodeInspector } from './components/NodeInspector';
 import { ProjectBrowser } from './components/ProjectBrowser';
 import { ProjectHome } from './components/ProjectHome';
+import { RecycleBin } from './components/RecycleBin';
 import { TaskDrawer } from './components/TaskDrawer';
 import { CanvasWorkspace } from './editor/CanvasWorkspace';
 import { createAutosaver, type Autosaver } from './state/autosave';
@@ -20,6 +21,8 @@ import type {
   CanvasDocument,
   CanvasKind,
   CanvasRecord,
+  AssetRecord,
+  Project,
   PublicJob,
   Point,
 } from './types';
@@ -43,6 +46,12 @@ interface ConflictState {
   local: CanvasRecord;
 }
 
+interface RecycleData {
+  projects: Project[];
+  canvases: CanvasRecord[];
+  assets: AssetRecord[];
+}
+
 type AppLocation =
   | { page: 'projects' }
   | { page: 'project'; projectId: string }
@@ -61,6 +70,10 @@ export function App() {
   const [runError, setRunError] = useState<string | null>(null);
   const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
   const [location, setLocation] = useState<AppLocation>({ page: 'projects' });
+  const [recycleOpen, setRecycleOpen] = useState(false);
+  const [recycleData, setRecycleData] = useState<RecycleData>({
+    projects: [], canvases: [], assets: [],
+  });
   const [canvasState, dispatch] = useReducer(canvasReducer, initialCanvasState);
   const apiRef = useRef<CanvasApi | null>(null);
   const runControllerRef = useRef<CanvasRunController | null>(null);
@@ -435,6 +448,24 @@ export function App() {
     } : value);
   }
 
+  async function trashProject(projectId: string) {
+    const api = apiRef.current;
+    if (!api || !window.confirm('把这个空项目移入回收站？')) return;
+    try {
+      await api.trashProject(projectId);
+      setBootstrap((value) => value ? {
+        ...value,
+        projects: (value.projects ?? []).filter((item) => item.id !== projectId),
+      } : value);
+      localStorage.removeItem('vidfast:last-project');
+      localStorage.removeItem('vidfast:last-canvas');
+      setLocation({ page: 'projects' });
+      setSaveLabel('项目');
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '项目无法移入回收站');
+    }
+  }
+
   async function createCanvas(
     projectId: string,
     kind: CanvasKind,
@@ -467,6 +498,29 @@ export function App() {
     updateBootstrapCanvas(canvas);
   }
 
+  async function renameCanvas(canvasId: string, title: string) {
+    const api = apiRef.current;
+    const canvas = bootstrap?.canvases?.find((item) => item.id === canvasId);
+    if (!api || !canvas) return;
+    try {
+      updateBootstrapCanvas(await api.renameCanvas(canvasId, canvas.revision, title));
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '画布重命名失败');
+    }
+  }
+
+  async function moveCanvas(canvasId: string, projectId: string) {
+    const api = apiRef.current;
+    const canvas = bootstrap?.canvases?.find((item) => item.id === canvasId);
+    if (!api || !canvas) return;
+    try {
+      updateBootstrapCanvas(await api.moveCanvas(
+        canvasId, canvas.revision, projectId));
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '画布移动失败');
+    }
+  }
+
   async function trashCanvas(canvasId: string) {
     const api = apiRef.current;
     const canvas = bootstrap?.canvases?.find((item) => item.id === canvasId);
@@ -489,6 +543,163 @@ export function App() {
       localStorage.removeItem('vidfast:last-canvas');
       setLocation({ page: 'project', projectId: canvas.project_id });
       setSaveLabel('项目主页');
+    }
+  }
+
+  function updateBootstrapAsset(asset: AssetRecord, mode: 'add' | 'remove' = 'add') {
+    setBootstrap((value) => {
+      if (!value) return value;
+      const existing = value.assets ?? [];
+      return {
+        ...value,
+        assets: mode === 'remove'
+          ? existing.filter((item) => item.id !== asset.id)
+          : [asset, ...existing.filter((item) => item.id !== asset.id)],
+      };
+    });
+  }
+
+  async function uploadProjectAsset(projectId: string, file: File) {
+    const api = apiRef.current;
+    if (!api) return;
+    setBusy(true);
+    try {
+      updateBootstrapAsset(await api.uploadAsset(projectId, file));
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '素材导入失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function renameAsset(assetId: string, name: string) {
+    const api = apiRef.current;
+    if (!api) return;
+    try {
+      updateBootstrapAsset(await api.renameAsset(assetId, name));
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '素材重命名失败');
+    }
+  }
+
+  async function moveAsset(assetId: string, projectId: string) {
+    const api = apiRef.current;
+    if (!api) return;
+    try {
+      updateBootstrapAsset(await api.moveAsset(assetId, projectId));
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '素材移动失败');
+    }
+  }
+
+  async function trashAsset(assetId: string) {
+    const api = apiRef.current;
+    const asset = bootstrap?.assets?.find((item) => item.id === assetId);
+    if (!api || !asset) return;
+    try {
+      await api.trashAsset(assetId);
+      updateBootstrapAsset(asset, 'remove');
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '素材无法移入回收站');
+    }
+  }
+
+  async function openRecycleBin() {
+    const api = apiRef.current;
+    if (!api) return;
+    try {
+      const [projects, canvases, assets] = await Promise.all([
+        api.listProjects(true), api.listCanvases(undefined, true),
+        api.listAssets(undefined, true),
+      ]);
+      setRecycleData({ projects, canvases, assets });
+      setRecycleOpen(true);
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '回收站读取失败');
+    }
+  }
+
+  async function restoreProject(projectId: string) {
+    const api = apiRef.current;
+    if (!api) return;
+    try {
+      const project = await api.restoreProject(projectId);
+      setBootstrap((value) => value ? {
+        ...value,
+        projects: [...(value.projects ?? []), project],
+      } : value);
+      setRecycleData((value) => ({
+        ...value, projects: value.projects.filter((item) => item.id !== projectId),
+      }));
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '项目恢复失败');
+    }
+  }
+
+  async function restoreCanvas(canvasId: string) {
+    const api = apiRef.current;
+    if (!api) return;
+    try {
+      const canvas = await api.restoreCanvas(canvasId);
+      updateBootstrapCanvas(canvas);
+      setRecycleData((value) => ({
+        ...value, canvases: value.canvases.filter((item) => item.id !== canvasId),
+      }));
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '画布恢复失败');
+    }
+  }
+
+  async function restoreAsset(assetId: string) {
+    const api = apiRef.current;
+    if (!api) return;
+    try {
+      const asset = await api.restoreAsset(assetId);
+      updateBootstrapAsset(asset);
+      setRecycleData((value) => ({
+        ...value, assets: value.assets.filter((item) => item.id !== assetId),
+      }));
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '素材恢复失败');
+    }
+  }
+
+  async function purgeProject(projectId: string) {
+    const api = apiRef.current;
+    if (!api) return;
+    try {
+      await api.purgeProject(projectId);
+      setRecycleData((value) => ({
+        ...value, projects: value.projects.filter((item) => item.id !== projectId),
+      }));
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '项目永久删除失败');
+    }
+  }
+
+  async function purgeCanvas(canvasId: string) {
+    const api = apiRef.current;
+    if (!api) return;
+    try {
+      await api.purgeCanvas(canvasId);
+      setRecycleData((value) => ({
+        ...value, canvases: value.canvases.filter((item) => item.id !== canvasId),
+      }));
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '画布永久删除失败');
+    }
+  }
+
+  async function purgeAsset(assetId: string) {
+    const api = apiRef.current;
+    if (!api) return;
+    try {
+      await api.purgeAsset(assetId);
+      setRecycleData((value) => ({
+        ...value, assets: value.assets.filter((item) => item.id !== assetId),
+      }));
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : '素材永久删除失败');
     }
   }
 
@@ -677,6 +888,7 @@ export function App() {
               projects={bootstrap?.projects ?? []}
               canvases={bootstrap?.canvases ?? []}
               jobs={bootstrap?.jobs ?? []}
+              assets={bootstrap?.assets ?? []}
               busy={busy}
               onOpenProject={openProject}
               onCreateCanvas={async (kind, title) => {
@@ -685,8 +897,19 @@ export function App() {
               }}
               onOpenCanvas={selectCanvas}
               onRenameProject={renameProject}
+              onTrashProject={trashProject}
+              onRenameCanvas={renameCanvas}
+              onMoveCanvas={moveCanvas}
               onDuplicateCanvas={duplicateCanvas}
               onTrashCanvas={trashCanvas}
+              onUploadAsset={async (file) => {
+                if (!activeProject) return;
+                await uploadProjectAsset(activeProject.id, file);
+              }}
+              onRenameAsset={renameAsset}
+              onMoveAsset={moveAsset}
+              onTrashAsset={trashAsset}
+              onOpenRecycleBin={openRecycleBin}
             />
           )}
         </main>
@@ -704,6 +927,19 @@ export function App() {
         onRefresh={(jobId) => void refreshTask(jobId)}
         onDelete={(jobId) => void deleteTask(jobId)}
         onGoToCanvas={(job) => void goToCanvasTask(job)}
+      />
+      <RecycleBin
+        open={recycleOpen}
+        projects={recycleData.projects}
+        canvases={recycleData.canvases}
+        assets={recycleData.assets}
+        onClose={() => setRecycleOpen(false)}
+        onRestoreProject={(id) => void restoreProject(id)}
+        onPurgeProject={(id) => void purgeProject(id)}
+        onRestoreCanvas={(id) => void restoreCanvas(id)}
+        onPurgeCanvas={(id) => void purgeCanvas(id)}
+        onRestoreAsset={(id) => void restoreAsset(id)}
+        onPurgeAsset={(id) => void purgeAsset(id)}
       />
       {runConfirmation && (
         <ConfirmRunDialog

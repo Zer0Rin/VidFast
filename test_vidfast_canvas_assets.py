@@ -192,6 +192,31 @@ class CanvasAssetStoreTests(unittest.TestCase):
             self.assets.import_bytes("missing", "x.png", "image/png", PNG_BYTES)
         self.assertEqual(caught.exception.code, "project_not_found")
 
+    def test_rename_and_move_unreferenced_asset_preserve_managed_content(self):
+        project = self.canvases.create_project("P")
+        item = self._import_png()
+
+        renamed = self.assets.rename(item["id"], "角色参考.png")
+        moved = self.assets.move(item["id"], project["id"])
+
+        self.assertEqual(renamed["display_name"], "角色参考.png")
+        self.assertEqual(moved["project_id"], project["id"])
+        path, mime = self.assets.resolve_content(item["id"])
+        self.assertEqual(path.read_bytes(), PNG_BYTES)
+        self.assertEqual(path.parent.name, project["id"])
+        self.assertEqual(mime, "image/png")
+
+    def test_referenced_asset_cannot_move_to_another_project(self):
+        project = self.canvases.create_project("P")
+        item = self._import_png()
+        self._save_canvas_with_asset(item["id"])
+
+        with self.assertRaises(CanvasAssetError) as caught:
+            self.assets.move(item["id"], project["id"])
+
+        self.assertEqual(caught.exception.code, "asset_referenced")
+        self.assertEqual(self.assets.get(item["id"])["project_id"], "default")
+
 
 if __name__ == "__main__":
     unittest.main()

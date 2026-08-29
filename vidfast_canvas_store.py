@@ -258,11 +258,11 @@ class CanvasStore:
                 return value
         raise CanvasStoreError("id_exhausted", "无法生成唯一 ID", 500)
 
-    def list_projects(self):
+    def list_projects(self, deleted=False):
         with self._lock:
             return self._public([
                 item for item in self._projects
-                if item["deleted_at"] is None
+                if (item["deleted_at"] is not None) is deleted
             ])
 
     def create_project(self, name):
@@ -714,6 +714,46 @@ class CanvasStore:
             canvas["revision"] += 1
             canvas["updated_at"] = int(self.clock())
             self._atomic_json(self._canvas_path(canvas_id), canvas)
+            return self._public(canvas)
+
+    def rename_canvas(self, canvas_id, base_revision, title):
+        with self._lock:
+            canvas = self._load_canvas(canvas_id)
+            if type(base_revision) is not int or base_revision < 0:
+                raise CanvasStoreError("invalid_revision", "基础修订号无效")
+            if canvas["revision"] != base_revision:
+                raise CanvasStoreError(
+                    "canvas_conflict", "画布已在其他窗口更新", 409,
+                    latest=canvas,
+                )
+            canvas["title"] = self._validate_name(title, "画布标题", 80)
+            canvas["revision"] += 1
+            canvas["updated_at"] = int(self.clock())
+            self._atomic_json(self._canvas_path(canvas_id), canvas)
+            return self._public(canvas)
+
+    def move_canvas(self, canvas_id, base_revision, project_id):
+        with self._lock:
+            canvas = self._load_canvas(canvas_id)
+            destination = self._project(project_id, deleted=False)
+            if type(base_revision) is not int or base_revision < 0:
+                raise CanvasStoreError("invalid_revision", "基础修订号无效")
+            if canvas["revision"] != base_revision:
+                raise CanvasStoreError(
+                    "canvas_conflict", "画布已在其他窗口更新", 409,
+                    latest=canvas,
+                )
+            if canvas["project_id"] == project_id:
+                return self._public(canvas)
+            source = self._project(canvas["project_id"], deleted=False)
+            now = int(self.clock())
+            canvas["project_id"] = project_id
+            canvas["revision"] += 1
+            canvas["updated_at"] = now
+            source["updated_at"] = now
+            destination["updated_at"] = now
+            self._atomic_json(self._canvas_path(canvas_id), canvas)
+            self._persist_projects()
             return self._public(canvas)
 
     def duplicate_canvas(self, canvas_id, title=None):

@@ -1,4 +1,7 @@
-import type { CanvasKind, CanvasRecord, Project, PublicJob } from '../types';
+import type {
+  AssetRecord, CanvasKind, CanvasRecord, Project, PublicJob,
+} from '../types';
+import { AssetLibrary } from './AssetLibrary';
 import { CanvasLauncher } from './CanvasLauncher';
 
 interface ProjectHomeProps {
@@ -6,13 +9,22 @@ interface ProjectHomeProps {
   projects: Project[];
   canvases: CanvasRecord[];
   jobs: PublicJob[];
+  assets: AssetRecord[];
   busy: boolean;
   onOpenProject: (projectId: string) => Promise<void>;
   onCreateCanvas: (kind: CanvasKind, title: string) => Promise<void>;
   onOpenCanvas: (canvasId: string) => Promise<void>;
   onRenameProject: (projectId: string, name: string) => Promise<void>;
+  onTrashProject: (projectId: string) => Promise<void>;
+  onRenameCanvas: (canvasId: string, title: string) => Promise<void>;
+  onMoveCanvas: (canvasId: string, projectId: string) => Promise<void>;
   onDuplicateCanvas: (canvasId: string) => Promise<void>;
   onTrashCanvas: (canvasId: string) => Promise<void>;
+  onUploadAsset: (file: File) => Promise<void>;
+  onRenameAsset: (assetId: string, name: string) => Promise<void>;
+  onMoveAsset: (assetId: string, projectId: string) => Promise<void>;
+  onTrashAsset: (assetId: string) => Promise<void>;
+  onOpenRecycleBin: () => Promise<void>;
 }
 
 function kindLabel(kind: CanvasKind) {
@@ -64,6 +76,10 @@ export function ProjectHome(props: ProjectHomeProps) {
             const name = window.prompt('项目新名称', props.project?.name ?? '');
             if (name?.trim()) void props.onRenameProject(props.project!.id, name.trim());
           }}>重命名项目</button>
+          {props.project.id !== 'default' && (
+            <button type="button" onClick={() => void props.onTrashProject(props.project!.id)}>回收项目</button>
+          )}
+          <button type="button" onClick={() => void props.onOpenRecycleBin()}>回收站</button>
         </div>
       </header>
 
@@ -83,6 +99,21 @@ export function ProjectHome(props: ProjectHomeProps) {
                 <small>{canvas.nodes.length} 个节点 · 修订 {canvas.revision}</small>
               </button>
               <footer>
+                <button type="button" onClick={() => {
+                  const title = window.prompt('画布新标题', canvas.title);
+                  if (title?.trim()) void props.onRenameCanvas(canvas.id, title.trim());
+                }}>重命名</button>
+                {props.projects.length > 1 && (
+                  <select
+                    aria-label={`移动 ${canvas.title}`}
+                    value={canvas.project_id}
+                    onChange={(event) => void props.onMoveCanvas(canvas.id, event.target.value)}
+                  >
+                    {props.projects.map((project) => (
+                      <option key={project.id} value={project.id}>{project.name}</option>
+                    ))}
+                  </select>
+                )}
                 <button type="button" onClick={() => void props.onDuplicateCanvas(canvas.id)}>复制</button>
                 <button type="button" onClick={() => void props.onTrashCanvas(canvas.id)}>移入回收站</button>
               </footer>
@@ -92,6 +123,16 @@ export function ProjectHome(props: ProjectHomeProps) {
       )}
 
       <CanvasLauncher busy={props.busy} onCreate={props.onCreateCanvas} />
+      <AssetLibrary
+        projectId={props.project.id}
+        projects={props.projects}
+        assets={props.assets}
+        busy={props.busy}
+        onUpload={props.onUploadAsset}
+        onRename={props.onRenameAsset}
+        onMove={props.onMoveAsset}
+        onTrash={props.onTrashAsset}
+      />
     </section>
   );
 }

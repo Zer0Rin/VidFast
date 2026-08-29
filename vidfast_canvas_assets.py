@@ -333,6 +333,52 @@ class CanvasAssetStore:
             values.sort(key=lambda item: (item["created_at"], item["id"]), reverse=True)
             return self._public(values)
 
+    def rename(self, asset_id, display_name):
+        with self._lock:
+            item = self._find(asset_id, deleted=False)
+            name = self._display_name(display_name)
+            if Path(name).suffix.lower() not in EXTENSIONS[item["kind"]]:
+                raise CanvasAssetError(
+                    "invalid_filename", "素材显示名扩展名与素材类型不一致")
+            previous = item["display_name"]
+            item["display_name"] = name
+            try:
+                self._persist()
+            except Exception:
+                item["display_name"] = previous
+                raise
+            return self._public(item)
+
+    def move(self, asset_id, project_id):
+        with self._lock:
+            item = self._find(asset_id, deleted=False)
+            self._live_project(project_id)
+            if item["project_id"] == project_id:
+                return self._public(item)
+            if self._is_referenced(asset_id):
+                raise CanvasAssetError(
+                    "asset_referenced", "素材仍被画布引用，不能移动到其他项目", 409)
+            source = self._registered_path(item)
+            if not source.is_file():
+                raise CanvasAssetError(
+                    "asset_content_missing", "受管素材内容不存在", 404)
+            previous_project = item["project_id"]
+            item["project_id"] = project_id
+            destination = self._registered_path(item)
+            self._secure_directory(destination.parent)
+            if destination.exists() or destination.is_symlink():
+                item["project_id"] = previous_project
+                raise CanvasAssetError(
+                    "asset_exists", "目标项目中已有同名受管素材", 409)
+            os.replace(source, destination)
+            try:
+                self._persist()
+            except Exception:
+                item["project_id"] = previous_project
+                os.replace(destination, source)
+                raise
+            return self._public(item)
+
     def _registered_path(self, item, deleted=False):
         root = self.trash_root if deleted else self.assets_root
         stored_name = item["stored_name"]

@@ -37,6 +37,7 @@ async function confirmAndObserveTask(page: Page, expectedResultCount: number) {
 }
 
 test('canvas survives reload and reconciles distinct paid runs through the fake provider', async ({ page }) => {
+  test.setTimeout(60_000);
   await page.goto('/canvas/');
   await expect(page.getByRole('link', { name: '快速生成', exact: true })).toHaveAttribute('href', '/');
 
@@ -89,4 +90,27 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
 
   await page.getByRole('button', { name: /任务/ }).click();
   await expect(page.getByText('画布任务')).toHaveCount(2);
+  await page.getByRole('button', { name: '关闭' }).click();
+
+  await page.getByRole('complementary', { name: '项目' }).getByText(
+    '浏览器验收项目', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: '浏览器验收项目' })).toBeVisible();
+  await expect(page.getByText('reference.png')).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept('角色参考.png'));
+  await page.getByText('reference.png').locator('..').getByRole('button', { name: '重命名' }).click();
+  await expect(page.getByText('角色参考.png')).toBeVisible();
+  await page.getByText('角色参考.png').locator('..').getByRole('button', { name: '回收' }).click();
+  await expect(page.getByText('角色参考.png')).not.toBeVisible();
+  await page.getByRole('button', { name: '回收站', exact: true }).click();
+  await page.getByRole('button', { name: '恢复素材 角色参考.png' }).click();
+  await page.getByRole('dialog', { name: '回收站' }).getByRole('button', { name: '关闭' }).click();
+  await expect(page.getByText('角色参考.png')).toBeVisible();
+
+  await page.getByLabel('画布标题').fill('智能验收画布');
+  await page.getByRole('button', { name: '新建智能画布' }).click();
+  await expect(page.locator('.flow-toolbar').getByText('智能验收画布')).toBeVisible();
+  await page.getByRole('complementary', { name: '项目' }).getByText(
+    '浏览器验收项目', { exact: true }).click();
+  await expect(page.getByText('智能画布', { exact: true })).toBeVisible();
+  await expect(page.getByText('智能验收画布')).toBeVisible();
 });

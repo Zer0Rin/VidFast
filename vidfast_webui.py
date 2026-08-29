@@ -1635,11 +1635,15 @@ def _handler_for(app):
             self._require_session()
             parameters = parse_qs(parsed.query, keep_blank_values=True)
             if path == "/api/canvas/projects":
-                if parameters:
-                    raise WebUIError("validation_error", "项目列表不接受查询参数")
+                if set(parameters) - {"deleted"}:
+                    raise WebUIError("validation_error", "项目列表查询参数无效")
+                deleted = parameters.get("deleted", ["false"])
+                if len(deleted) != 1:
+                    raise WebUIError("validation_error", "项目列表查询参数重复")
                 self._send_json(200, {
                     "projects": app.canvas_call(
-                        app.canvas_store.list_projects)})
+                        app.canvas_store.list_projects,
+                        deleted[0].lower() in {"1", "true"})})
                 return True
             if path == "/api/canvas/canvases":
                 unexpected = set(parameters) - {"project_id", "deleted"}
@@ -1732,6 +1736,12 @@ def _handler_for(app):
             match = re.fullmatch(
                 r"/api/canvas/projects/([^/]+)/(trash|restore)", path)
             if match:
+                if (match.group(2) == "trash" and
+                        app.canvas_call(
+                            app.canvas_asset_store.list, match.group(1), False)):
+                    raise WebUIError(
+                        "project_not_empty",
+                        "项目仍包含活动素材，不能移入回收站", 409)
                 method = (app.canvas_store.trash_project
                           if match.group(2) == "trash"
                           else app.canvas_store.restore_project)
@@ -1757,12 +1767,47 @@ def _handler_for(app):
                     match.group(1), payload.get("title")))
                 return True
             match = re.fullmatch(
+                r"/api/canvas/canvases/([^/]+)/(rename|move)", path)
+            if match:
+                payload = self._json_object()
+                if match.group(2) == "rename":
+                    if set(payload) != {"base_revision", "title"}:
+                        raise WebUIError(
+                            "validation_error", "重命名画布请求字段无效")
+                    method = app.canvas_store.rename_canvas
+                    arguments = (
+                        match.group(1), payload["base_revision"], payload["title"])
+                else:
+                    if set(payload) != {"base_revision", "project_id"}:
+                        raise WebUIError(
+                            "validation_error", "移动画布请求字段无效")
+                    method = app.canvas_store.move_canvas
+                    arguments = (
+                        match.group(1), payload["base_revision"],
+                        payload["project_id"])
+                self._send_json(200, app.canvas_call(method, *arguments))
+                return True
+            match = re.fullmatch(
                 r"/api/canvas/assets/([^/]+)/(trash|restore)", path)
             if match:
                 method = (app.canvas_asset_store.trash
                           if match.group(2) == "trash"
                           else app.canvas_asset_store.restore)
                 self._send_json(200, app.canvas_call(method, match.group(1)))
+                return True
+            match = re.fullmatch(
+                r"/api/canvas/assets/([^/]+)/(rename|move)", path)
+            if match:
+                payload = self._json_object()
+                field = "display_name" if match.group(2) == "rename" else "project_id"
+                if set(payload) != {field}:
+                    raise WebUIError(
+                        "validation_error", "素材更新请求字段无效")
+                method = (app.canvas_asset_store.rename
+                          if match.group(2) == "rename"
+                          else app.canvas_asset_store.move)
+                self._send_json(200, app.canvas_call(
+                    method, match.group(1), payload[field]))
                 return True
             match = re.fullmatch(
                 r"/api/canvas/canvases/([^/]+)/results", path)
@@ -1807,6 +1852,18 @@ def _handler_for(app):
         def _handle_canvas_delete(self, path):
             if not path.startswith("/api/canvas/"):
                 return False
+            project_match = re.fullmatch(
+                r"/api/canvas/projects/([^/]+)", path)
+            if project_match and (
+                    app.canvas_call(
+                        app.canvas_asset_store.list,
+                        project_match.group(1), False) or
+                    app.canvas_call(
+                        app.canvas_asset_store.list,
+                        project_match.group(1), True)):
+                raise WebUIError(
+                    "project_not_empty",
+                    "项目仍包含素材，不能永久删除", 409)
             routes = (
                 (r"/api/canvas/projects/([^/]+)",
                  app.canvas_store.purge_project),

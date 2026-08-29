@@ -903,12 +903,16 @@ class CanvasHTTPTests(unittest.TestCase):
             ("POST", "/api/canvas/canvases"),
             ("PUT", "/api/canvas/canvases/c1"),
             ("POST", "/api/canvas/canvases/c1/duplicate"),
+            ("POST", "/api/canvas/canvases/c1/rename"),
+            ("POST", "/api/canvas/canvases/c1/move"),
             ("POST", "/api/canvas/canvases/c1/trash"),
             ("POST", "/api/canvas/canvases/c1/restore"),
             ("DELETE", "/api/canvas/canvases/c1"),
             ("POST", "/api/canvas/assets"),
             ("POST", "/api/canvas/assets/a1/trash"),
             ("POST", "/api/canvas/assets/a1/restore"),
+            ("POST", "/api/canvas/assets/a1/rename"),
+            ("POST", "/api/canvas/assets/a1/move"),
             ("DELETE", "/api/canvas/assets/a1"),
             ("POST", "/api/canvas/runs/prepare"),
             ("POST", "/api/canvas/runs/submit"),
@@ -942,24 +946,36 @@ class CanvasHTTPTests(unittest.TestCase):
         self.assertEqual(status, 201)
         self.assertEqual(canvas["kind"], "smart")
         canvas_id = canvas["id"]
+        status, _, canvas = self.json_request(
+            "POST", f"/api/canvas/canvases/{canvas_id}/rename",
+            {"base_revision": 0, "title": "新主画布"})
+        self.assertEqual((status, canvas["title"]), (200, "新主画布"))
+        status, _, canvas = self.json_request(
+            "POST", f"/api/canvas/canvases/{canvas_id}/move",
+            {"base_revision": 1, "project_id": project_id})
+        self.assertEqual((status, canvas["project_id"]), (200, project_id))
+        status, _, canvas = self.json_request(
+            "POST", f"/api/canvas/canvases/{canvas_id}/move",
+            {"base_revision": 2, "project_id": "default"})
+        self.assertEqual((status, canvas["revision"]), (200, 3))
         document = {
             "title": "主画布", "nodes": [], "edges": [],
             "viewport": {"x": 0, "y": 0, "zoom": 1},
         }
         status, _, saved = self.json_request(
             "PUT", f"/api/canvas/canvases/{canvas_id}",
-            {"base_revision": 0, "document": document})
-        self.assertEqual((status, saved["revision"]), (200, 1))
+            {"base_revision": 3, "document": document})
+        self.assertEqual((status, saved["revision"]), (200, 4))
         status, _, conflict = self.json_request(
             "PUT", f"/api/canvas/canvases/{canvas_id}",
-            {"base_revision": 0, "document": dict(document, title="stale")})
+            {"base_revision": 3, "document": dict(document, title="stale")})
         self.assertEqual(status, 409)
         self.assertEqual(conflict["error"]["code"], "canvas_conflict")
         self.assertEqual(conflict["error"]["latest"]["title"], "主画布")
         self.assertNotIn("api_key", json.dumps(conflict).lower())
         status, _, fetched = self.json_request(
             "GET", f"/api/canvas/canvases/{canvas_id}")
-        self.assertEqual((status, fetched["revision"]), (200, 1))
+        self.assertEqual((status, fetched["revision"]), (200, 4))
         status, _, copied = self.json_request(
             "POST", f"/api/canvas/canvases/{canvas_id}/duplicate",
             {"title": "副本"})
@@ -985,6 +1001,21 @@ class CanvasHTTPTests(unittest.TestCase):
         self.assertEqual(status, 201)
         asset = json.loads(raw.decode("utf-8"))
         asset_id = asset["id"]
+        status, _, asset = self.json_request(
+            "POST", f"/api/canvas/assets/{asset_id}/rename",
+            {"display_name": "角色参考.png"})
+        self.assertEqual((status, asset["display_name"]), (200, "角色参考.png"))
+        status, _, asset = self.json_request(
+            "POST", f"/api/canvas/assets/{asset_id}/move",
+            {"project_id": project_id})
+        self.assertEqual((status, asset["project_id"]), (200, project_id))
+        status, _, blocked = self.json_request(
+            "POST", f"/api/canvas/projects/{project_id}/trash")
+        self.assertEqual(status, 409)
+        self.assertEqual(blocked["error"]["code"], "project_not_empty")
+        self.json_request(
+            "POST", f"/api/canvas/assets/{asset_id}/move",
+            {"project_id": "default"})
         status, _, listing = self.json_request("GET", "/api/canvas/assets")
         self.assertEqual((status, listing["assets"][0]["id"]), (200, asset_id))
         status, headers, content = self.request(
@@ -1006,6 +1037,9 @@ class CanvasHTTPTests(unittest.TestCase):
         status, _, trashed = self.json_request(
             "POST", f"/api/canvas/projects/{project_id}/trash")
         self.assertEqual((status, trashed["deleted_at"] is not None), (200, True))
+        status, _, listing = self.json_request(
+            "GET", "/api/canvas/projects?deleted=true")
+        self.assertEqual((status, listing["projects"][0]["id"]), (200, project_id))
         status, _, restored = self.json_request(
             "POST", f"/api/canvas/projects/{project_id}/restore")
         self.assertEqual((status, restored["deleted_at"]), (200, None))

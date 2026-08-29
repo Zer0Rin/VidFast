@@ -223,6 +223,31 @@ class CanvasStoreTests(unittest.TestCase):
         self.assertIsNone(restored["deleted_at"])
         self.assertEqual(self.store.get_canvas(canvas["id"])["id"], canvas["id"])
 
+    def test_canvas_rename_and_move_require_current_revision(self):
+        project = self.store.create_project("目标项目")
+        canvas = self.store.create_canvas("default", "原名", "smart")
+
+        renamed = self.store.rename_canvas(canvas["id"], 0, "新名称")
+        moved = self.store.move_canvas(
+            canvas["id"], renamed["revision"], project["id"])
+
+        self.assertEqual(moved["title"], "新名称")
+        self.assertEqual(moved["project_id"], project["id"])
+        self.assertEqual(moved["revision"], 2)
+        self.assertEqual(moved["kind"], "smart")
+        with self.assertRaises(CanvasStoreError) as caught:
+            self.store.move_canvas(canvas["id"], 0, "default")
+        self.assertEqual(caught.exception.code, "canvas_conflict")
+
+    def test_deleted_projects_have_an_explicit_listing(self):
+        project = self.store.create_project("待恢复")
+        self.store.trash_project(project["id"])
+
+        self.assertNotIn(project["id"], {
+            item["id"] for item in self.store.list_projects()})
+        self.assertEqual(
+            self.store.list_projects(deleted=True)[0]["id"], project["id"])
+
     def test_duplicate_clears_paid_run_state_and_keeps_unique_graph_ids(self):
         canvas = self.store.create_canvas("default", "Original")
         saved = self.store.save_canvas(canvas["id"], 0, {

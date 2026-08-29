@@ -93,6 +93,13 @@ export class CanvasApi {
     return this.json<Project>('/api/canvas/projects', 'POST', { name });
   }
 
+  async listProjects(deleted = false): Promise<Project[]> {
+    const query = deleted ? '?deleted=true' : '';
+    const response = await this.json<{ projects: Project[] }>(
+      `/api/canvas/projects${query}`);
+    return response.projects;
+  }
+
   async renameProject(projectId: string, name: string): Promise<Project> {
     return this.json<Project>(
       `/api/canvas/projects/${projectId}`, 'PUT', { name });
@@ -110,8 +117,14 @@ export class CanvasApi {
     return this.json<void>(`/api/canvas/projects/${projectId}`, 'DELETE');
   }
 
-  async listCanvases(projectId?: string): Promise<CanvasRecord[]> {
-    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+  async listCanvases(
+    projectId?: string,
+    deleted = false,
+  ): Promise<CanvasRecord[]> {
+    const parameters = new URLSearchParams();
+    if (projectId) parameters.set('project_id', projectId);
+    if (deleted) parameters.set('deleted', 'true');
+    const query = parameters.size ? `?${parameters.toString()}` : '';
     const response = await this.json<{ canvases: CanvasRecord[] }>(
       `/api/canvas/canvases${query}`);
     return response.canvases;
@@ -131,6 +144,28 @@ export class CanvasApi {
 
   async getCanvas(canvasId: string): Promise<CanvasRecord> {
     return this.json<CanvasRecord>(`/api/canvas/canvases/${canvasId}`);
+  }
+
+  async renameCanvas(
+    canvasId: string,
+    baseRevision: number,
+    title: string,
+  ): Promise<CanvasRecord> {
+    return this.json<CanvasRecord>(
+      `/api/canvas/canvases/${canvasId}/rename`, 'POST',
+      { base_revision: baseRevision, title },
+    );
+  }
+
+  async moveCanvas(
+    canvasId: string,
+    baseRevision: number,
+    projectId: string,
+  ): Promise<CanvasRecord> {
+    return this.json<CanvasRecord>(
+      `/api/canvas/canvases/${canvasId}/move`, 'POST',
+      { base_revision: baseRevision, project_id: projectId },
+    );
   }
 
   async saveCanvas(
@@ -167,8 +202,11 @@ export class CanvasApi {
     return this.json<void>(`/api/canvas/canvases/${canvasId}`, 'DELETE');
   }
 
-  async listAssets(projectId?: string): Promise<AssetRecord[]> {
-    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+  async listAssets(projectId?: string, deleted = false): Promise<AssetRecord[]> {
+    const parameters = new URLSearchParams();
+    if (projectId) parameters.set('project_id', projectId);
+    if (deleted) parameters.set('deleted', 'true');
+    const query = parameters.size ? `?${parameters.toString()}` : '';
     const response = await this.json<{ assets: AssetRecord[] }>(
       `/api/canvas/assets${query}`);
     return response.assets;
@@ -192,6 +230,18 @@ export class CanvasApi {
 
   async trashAsset(assetId: string): Promise<AssetRecord> {
     return this.json<AssetRecord>(`/api/canvas/assets/${assetId}/trash`, 'POST');
+  }
+
+  async renameAsset(assetId: string, displayName: string): Promise<AssetRecord> {
+    return this.json<AssetRecord>(
+      `/api/canvas/assets/${assetId}/rename`, 'POST',
+      { display_name: displayName });
+  }
+
+  async moveAsset(assetId: string, projectId: string): Promise<AssetRecord> {
+    return this.json<AssetRecord>(
+      `/api/canvas/assets/${assetId}/move`, 'POST',
+      { project_id: projectId });
   }
 
   async restoreAsset(assetId: string): Promise<AssetRecord> {

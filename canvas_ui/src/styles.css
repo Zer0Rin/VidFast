@@ -337,3 +337,40 @@ button { cursor: pointer; }
   .project-home-header > p { width: 100%; }
   .launcher-copy, .launcher-choices { grid-template-columns: 1fr; }
 }
+
+.asset-library { margin-top: 38px; padding-top: 28px; border-top: 1px solid var(--line); }
+.asset-library > header { display: flex; align-items: end; justify-content: space-between; gap: 20px; }
+.asset-library > header span { color: var(--blue); font: 700 8px/1 "SFMono-Regular", monospace; letter-spacing: .12em; }
+.asset-library h2 { margin: 7px 0 0; font: 650 20px/1.2 "Avenir Next", sans-serif; }
+.asset-upload-button { position: relative; min-height: 34px; display: grid; place-items: center; padding: 0 12px; border: 1px solid var(--blue); border-radius: 8px; color: var(--blue); font-size: 9px; cursor: pointer; }
+.asset-upload-button input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.asset-library-filters { display: grid; grid-template-columns: minmax(180px, 1fr) 150px; gap: 8px; margin-top: 16px; }
+.asset-library-filters input, .asset-library-filters select { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: white; font-size: 10px; }
+.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-top: 12px; }
+.asset-grid > article { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 9px; background: #f8fafb; cursor: grab; }
+.asset-thumb { height: 92px; display: grid; place-items: center; overflow: hidden; background: #dfe7eb; color: #596c78; font-size: 20px; }
+.asset-thumb.video { background: #273640; color: white; }
+.asset-thumb.audio { background: #e9dfd8; color: #8c624d; }
+.asset-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.asset-grid > article > strong, .asset-grid > article > small { display: block; margin-right: 10px; margin-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-grid > article > strong { margin-top: 10px; font-size: 10px; }
+.asset-grid > article > small { margin-top: 5px; color: var(--muted); font-size: 8px; }
+.asset-grid footer { display: flex; align-items: center; justify-content: flex-end; gap: 3px; margin-top: 10px; padding: 7px; border-top: 1px solid var(--line); }
+.asset-grid footer button, .asset-grid footer select { min-width: 0; min-height: 25px; border: 0; background: transparent; color: var(--blue); font-size: 8px; }
+.asset-library-empty { margin: 16px 0 0; padding: 22px; border: 1px dashed #c8d3da; border-radius: 9px; color: var(--muted); font-size: 10px; text-align: center; }
+
+.recycle-bin { width: min(650px, 100%); max-height: min(720px, calc(100vh - 36px)); overflow: auto; padding: 22px; border: 1px solid #cbd5db; border-radius: 13px; background: var(--paper); box-shadow: var(--shadow); }
+.recycle-bin > header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.recycle-bin > header span { color: var(--blue); font: 700 8px/1 "SFMono-Regular", monospace; letter-spacing: .12em; }
+.recycle-bin h2 { margin: 6px 0 0; font: 650 20px/1.2 "Avenir Next", sans-serif; }
+.recycle-bin > header button { min-height: 30px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--blue); font-size: 9px; }
+.recycle-section { margin-top: 18px; }
+.recycle-section h3 { margin: 0 0 7px; color: var(--muted); font: 700 8px/1 "SFMono-Regular", monospace; letter-spacing: .1em; }
+.recycle-section article { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 10px 0; border-top: 1px solid var(--line); }
+.recycle-section article strong, .recycle-section article small { display: block; }
+.recycle-section article strong { font-size: 10px; }
+.recycle-section article small { margin-top: 4px; color: var(--muted); font-size: 8px; }
+.recycle-section article > div { display: flex; gap: 5px; }
+.recycle-section button { min-height: 28px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--blue); font-size: 8px; }
+.recycle-section button:last-child { color: #9a4141; }
+.recycle-empty { padding: 32px 0; color: var(--muted); font-size: 10px; text-align: center; }
