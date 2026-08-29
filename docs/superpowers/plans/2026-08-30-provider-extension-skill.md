@@ -42,7 +42,7 @@
 Run:
 
 ```bash
-python3 /Users/guyue/.codex/skills/.system/skill-creator/scripts/quick_validate.py skills/provider-extension
+/Users/guyue/.codex/comfy-mcp-venv/bin/python /Users/guyue/.codex/skills/.system/skill-creator/scripts/quick_validate.py skills/provider-extension
 ```
 
 Expected: non-zero exit because `skills/provider-extension` does not exist.
@@ -181,7 +181,7 @@ node --check webui/app.js
 Run:
 
 ```bash
-python3 /Users/guyue/.codex/skills/.system/skill-creator/scripts/quick_validate.py skills/provider-extension
+/Users/guyue/.codex/comfy-mcp-venv/bin/python /Users/guyue/.codex/skills/.system/skill-creator/scripts/quick_validate.py skills/provider-extension
 ```
 
 Expected: `Skill is valid!` and exit code `0`.
