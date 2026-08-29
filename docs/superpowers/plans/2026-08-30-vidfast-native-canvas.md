@@ -439,7 +439,7 @@ git commit -m "feat: link canvas runs to task history"
 - Consumes: `CanvasStore`, `CanvasAssetStore`, `CanvasRunService`, and `WebUIApp.start_canvas_job()`.
 - Produces: session-protected Canvas routes, `/canvas/` static assets, and `/api/canvas/assets/<id>/content` safe media responses.
 
-- [ ] **Step 1: Add failing HTTP contract tests**
+- [x] **Step 1: Add failing HTTP contract tests**
 
 Using the existing real local test server helper, test these routes:
 
@@ -471,23 +471,23 @@ DELETE /api/canvas/canvases/<id>
 
 Assert every write without `X-VidFast-Session` returns 403, invalid Host returns 403, an upload larger than 200 MiB returns 413 before persistence, a stale save returns 409 with `error.code="canvas_conflict"` and a safe `latest` document, and arbitrary paths under `/canvas/../../` return 404.
 
-- [ ] **Step 2: Run focused HTTP tests and verify 404 failures**
+- [x] **Step 2: Run focused HTTP tests and verify 404 failures**
 
 Run: `python3 -m unittest -v test_vidfast_webui.CanvasHTTPTests`
 
 Expected: route assertions fail with HTTP 404.
 
-- [ ] **Step 3: Wire stores into `WebUIApp`**
+- [x] **Step 3: Wire stores into `WebUIApp`**
 
 Add optional constructor parameters `canvas_store=None`, `canvas_asset_store=None`, and `canvas_service=None`. Defaults live under `self.output_root / "canvas"`. Initialize them after acquiring the instance lock. Add safe methods that translate `CanvasStoreError`, `CanvasAssetError`, and `CanvasServiceError` into `WebUIError` while preserving code/status and only safe structured fields.
 
-- [ ] **Step 4: Add `do_PUT` and Canvas route dispatchers**
+- [x] **Step 4: Add `do_PUT` and Canvas route dispatchers**
 
 Keep the handler readable by extracting `_handle_canvas_get(path, parsed)`, `_handle_canvas_post(path)`, `_handle_canvas_put(path)`, and `_handle_canvas_delete(path)`. Each returns `True` when it handled a route. `do_POST`, `do_PUT`, and `do_DELETE` require host plus session before calling them. `GET /api/canvas/bootstrap` may omit the session only if it returns the same session token already exposed by `/api/bootstrap`; all asset metadata and canvas documents require session to minimize browser-readable state.
 
 `runs/submit` consumes the confirmation token first, resolves asset paths from `CanvasAssetStore`, calls `start_canvas_job`, and returns 202 with `job_id`, `run_id`, and `status="queued"`.
 
-- [ ] **Step 5: Implement safe built-asset and managed-media serving**
+- [x] **Step 5: Implement safe built-asset and managed-media serving**
 
 Serve `/canvas/` from `webui/canvas/index.html` and descendants from `webui/canvas/` only after `resolve()` plus `relative_to()` validation. Add `.js`, `.css`, `.svg`, `.png`, `.woff2`, and `.map` MIME mappings; production source maps remain disabled.
 
@@ -495,7 +495,7 @@ For asset content, use only `CanvasAssetStore.resolve_content(asset_id)`. Reuse 
 
 React Flow uses inline style attributes for node transforms and viewport positioning. Keep the existing strict CSP unchanged for `/` and APIs, but allow `style-src 'self' 'unsafe-inline'` only on `/canvas/` static responses; continue `script-src 'self'` with no inline scripts or CDN. Add an HTTP test proving `/` omits `unsafe-inline` while `/canvas/` includes it only in `style-src`.
 
-- [ ] **Step 6: Run HTTP and full Python tests, then commit**
+- [x] **Step 6: Run HTTP and full Python tests, then commit**
 
 Run:
 

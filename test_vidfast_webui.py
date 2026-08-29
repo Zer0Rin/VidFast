@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """VidFast 本地 WebUI 的离线测试。"""
 
+import base64
 import http.client
 import io
 import json
@@ -777,6 +778,312 @@ class HTTPBootstrapTests(unittest.TestCase):
     def test_path_traversal_is_not_served(self):
         status, _, _ = self.request("GET", "/../vidfast_video.py")
         self.assertEqual(status, 404)
+
+
+class CanvasHTTPTests(unittest.TestCase):
+    class DeferredThread:
+        instances = []
+
+        def __init__(self, target=None, daemon=None):
+            self.target = target
+            self.daemon = daemon
+            self.started = False
+            self.__class__.instances.append(self)
+
+        def start(self):
+            self.started = True
+
+    PNG = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMA"
+        "ASsJTYQAAAAASUVORK5CYII=")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        web_root = root / "web"
+        (web_root / "canvas" / "assets").mkdir(parents=True)
+        (web_root / "index.html").write_text("quick", encoding="utf-8")
+        (web_root / "style.css").write_text("body{}", encoding="utf-8")
+        (web_root / "app.js").write_text("", encoding="utf-8")
+        (web_root / "canvas" / "index.html").write_text(
+            '<script type="module" src="/canvas/assets/app.js"></script>',
+            encoding="utf-8")
+        (web_root / "canvas" / "assets" / "app.js").write_text(
+            "document.body.dataset.ready='1'", encoding="utf-8")
+        self.DeferredThread.instances = []
+        self.app = WebUIApp(
+            web_root=web_root,
+            output_root=root / "output",
+            key_loader=lambda: "configured",
+            thread_factory=self.DeferredThread,
+        )
+        self.server = create_server("127.0.0.1", 0, self.app)
+        self.thread = threading.Thread(
+            target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.port = self.server.server_address[1]
+
+    def request(self, method, path, body=None, token=True, headers=None):
+        request_headers = dict(headers or {})
+        if token:
+            request_headers["X-VidFast-Session"] = self.app.session_token
+        connection = http.client.HTTPConnection(
+            "127.0.0.1", self.port, timeout=5)
+        connection.request(method, path, body=body, headers=request_headers)
+        response = connection.getresponse()
+        raw = response.read()
+        result = response.status, dict(response.getheaders()), raw
+        connection.close()
+        return result
+
+    def json_request(self, method, path, payload=None, token=True, headers=None):
+        request_headers = {"Content-Type": "application/json"}
+        request_headers.update(headers or {})
+        body = json.dumps(payload if payload is not None else {}).encode("utf-8")
+        status, response_headers, raw = self.request(
+            method, path, body, token=token, headers=request_headers)
+        parsed = json.loads(raw.decode("utf-8")) if raw else None
+        return status, response_headers, parsed
+
+    @staticmethod
+    def asset_multipart(project_id, filename, content_type, data):
+        boundary = "----VidFastCanvasAsset"
+        chunks = [
+            f"--{boundary}\r\n".encode(),
+            b'Content-Disposition: form-data; name="project_id"\r\n\r\n',
+            project_id.encode(), b"\r\n",
+            f"--{boundary}\r\n".encode(),
+            (f'Content-Disposition: form-data; name="file"; '
+             f'filename="{filename}"\r\n').encode(),
+            f"Content-Type: {content_type}\r\n\r\n".encode(),
+            data, b"\r\n",
+            f"--{boundary}--\r\n".encode(),
+        ]
+        return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
+
+    def test_canvas_bootstrap_static_path_and_scoped_csp(self):
+        status, _, payload = self.json_request(
+            "GET", "/api/canvas/bootstrap", token=False)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["session_token"], self.app.session_token)
+        self.assertNotIn("projects", payload)
+
+        status, _, payload = self.json_request(
+            "GET", "/api/canvas/bootstrap")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["projects"][0]["id"], "default")
+        status, _, payload = self.json_request(
+            "GET", "/api/canvas/assets", token=False)
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"]["code"], "invalid_session")
+
+        status, headers, body = self.request("GET", "/", token=False)
+        self.assertEqual((status, body), (200, b"quick"))
+        self.assertNotIn("unsafe-inline", headers["Content-Security-Policy"])
+        status, headers, body = self.request("GET", "/canvas/", token=False)
+        self.assertEqual(status, 200)
+        self.assertIn(b"/canvas/assets/app.js", body)
+        csp = headers["Content-Security-Policy"]
+        self.assertIn("style-src 'self' 'unsafe-inline'", csp)
+        self.assertIn("script-src 'self'", csp)
+        status, _, _ = self.request(
+            "GET", "/canvas/../../vidfast_webui.py", token=False)
+        self.assertEqual(status, 404)
+
+    def test_all_canvas_writes_require_session_and_host_is_checked(self):
+        routes = (
+            ("POST", "/api/canvas/projects"),
+            ("PUT", "/api/canvas/projects/default"),
+            ("POST", "/api/canvas/projects/default/trash"),
+            ("POST", "/api/canvas/projects/default/restore"),
+            ("DELETE", "/api/canvas/projects/default"),
+            ("POST", "/api/canvas/canvases"),
+            ("PUT", "/api/canvas/canvases/c1"),
+            ("POST", "/api/canvas/canvases/c1/duplicate"),
+            ("POST", "/api/canvas/canvases/c1/trash"),
+            ("POST", "/api/canvas/canvases/c1/restore"),
+            ("DELETE", "/api/canvas/canvases/c1"),
+            ("POST", "/api/canvas/assets"),
+            ("POST", "/api/canvas/assets/a1/trash"),
+            ("POST", "/api/canvas/assets/a1/restore"),
+            ("DELETE", "/api/canvas/assets/a1"),
+            ("POST", "/api/canvas/runs/prepare"),
+            ("POST", "/api/canvas/runs/submit"),
+            ("POST", "/api/canvas/canvases/c1/results"),
+        )
+        for method, path in routes:
+            with self.subTest(method=method, path=path):
+                status, _, payload = self.json_request(
+                    method, path, token=False)
+                self.assertEqual(status, 403)
+                self.assertEqual(payload["error"]["code"], "invalid_session")
+
+        status, _, payload = self.json_request(
+            "GET", "/api/canvas/bootstrap", token=False,
+            headers={"Host": "evil.example"})
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"]["code"], "invalid_host")
+
+    def test_project_canvas_and_asset_lifecycle_with_conflict(self):
+        status, _, project = self.json_request(
+            "POST", "/api/canvas/projects", {"name": "广告镜头"})
+        self.assertEqual(status, 201)
+        project_id = project["id"]
+        status, _, project = self.json_request(
+            "PUT", f"/api/canvas/projects/{project_id}", {"name": "产品镜头"})
+        self.assertEqual((status, project["name"]), (200, "产品镜头"))
+
+        status, _, canvas = self.json_request(
+            "POST", "/api/canvas/canvases",
+            {"project_id": "default", "title": "主画布"})
+        self.assertEqual(status, 201)
+        canvas_id = canvas["id"]
+        document = {
+            "title": "主画布", "nodes": [], "edges": [],
+            "viewport": {"x": 0, "y": 0, "zoom": 1},
+        }
+        status, _, saved = self.json_request(
+            "PUT", f"/api/canvas/canvases/{canvas_id}",
+            {"base_revision": 0, "document": document})
+        self.assertEqual((status, saved["revision"]), (200, 1))
+        status, _, conflict = self.json_request(
+            "PUT", f"/api/canvas/canvases/{canvas_id}",
+            {"base_revision": 0, "document": dict(document, title="stale")})
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["error"]["code"], "canvas_conflict")
+        self.assertEqual(conflict["error"]["latest"]["title"], "主画布")
+        self.assertNotIn("api_key", json.dumps(conflict).lower())
+        status, _, fetched = self.json_request(
+            "GET", f"/api/canvas/canvases/{canvas_id}")
+        self.assertEqual((status, fetched["revision"]), (200, 1))
+        status, _, copied = self.json_request(
+            "POST", f"/api/canvas/canvases/{canvas_id}/duplicate",
+            {"title": "副本"})
+        self.assertEqual(status, 201)
+        status, _, _ = self.json_request(
+            "POST", f"/api/canvas/canvases/{copied['id']}/trash")
+        self.assertEqual(status, 200)
+        status, _, _ = self.json_request(
+            "DELETE", f"/api/canvas/canvases/{copied['id']}")
+        self.assertEqual(status, 204)
+        status, _, _ = self.json_request(
+            "POST", f"/api/canvas/canvases/{canvas_id}/trash")
+        self.assertEqual(status, 200)
+        status, _, restored = self.json_request(
+            "POST", f"/api/canvas/canvases/{canvas_id}/restore")
+        self.assertEqual((status, restored["deleted_at"]), (200, None))
+
+        body, content_type = self.asset_multipart(
+            "default", "pixel.png", "image/png", self.PNG)
+        status, _, raw = self.request(
+            "POST", "/api/canvas/assets", body,
+            headers={"Content-Type": content_type})
+        self.assertEqual(status, 201)
+        asset = json.loads(raw.decode("utf-8"))
+        asset_id = asset["id"]
+        status, _, listing = self.json_request("GET", "/api/canvas/assets")
+        self.assertEqual((status, listing["assets"][0]["id"]), (200, asset_id))
+        status, headers, content = self.request(
+            "GET", f"/api/canvas/assets/{asset_id}/content", token=False)
+        self.assertEqual((status, content), (200, self.PNG))
+        self.assertEqual(headers["Content-Type"], "image/png")
+        self.assertEqual(headers["Cache-Control"], "private, max-age=60")
+        status, _, _ = self.json_request(
+            "POST", f"/api/canvas/assets/{asset_id}/trash")
+        self.assertEqual(status, 200)
+        status, _, _ = self.json_request(
+            "POST", f"/api/canvas/assets/{asset_id}/restore")
+        self.assertEqual(status, 200)
+        self.json_request("POST", f"/api/canvas/assets/{asset_id}/trash")
+        status, _, _ = self.json_request(
+            "DELETE", f"/api/canvas/assets/{asset_id}")
+        self.assertEqual(status, 204)
+
+        status, _, trashed = self.json_request(
+            "POST", f"/api/canvas/projects/{project_id}/trash")
+        self.assertEqual((status, trashed["deleted_at"] is not None), (200, True))
+        status, _, restored = self.json_request(
+            "POST", f"/api/canvas/projects/{project_id}/restore")
+        self.assertEqual((status, restored["deleted_at"]), (200, None))
+        self.json_request("POST", f"/api/canvas/projects/{project_id}/trash")
+        status, _, _ = self.json_request(
+            "DELETE", f"/api/canvas/projects/{project_id}")
+        self.assertEqual(status, 204)
+
+    def test_run_prepare_submit_pending_and_idempotent_result(self):
+        status, _, canvas = self.json_request(
+            "POST", "/api/canvas/canvases",
+            {"project_id": "default", "title": "Run"})
+        self.assertEqual(status, 201)
+        canvas_id = canvas["id"]
+        document = {
+            "title": "Run",
+            "nodes": [
+                {"id": "prompt1", "type": "prompt",
+                 "position": {"x": 0, "y": 0},
+                 "data": {"text": "一只纸船在水面漂流"}},
+                {"id": "gen1", "type": "video_generation",
+                 "position": {"x": 300, "y": 0},
+                 "data": {"model_id": "seedance-2.0", "parameters": {
+                     "duration": 5, "resolution": "720p",
+                     "aspect_ratio": "16:9", "generate_audio": False,
+                     "watermark": False}}},
+            ],
+            "edges": [{"id": "edge1", "source": "prompt1", "target": "gen1",
+                       "sourceHandle": "output", "targetHandle": "prompt"}],
+            "viewport": {"x": 0, "y": 0, "zoom": 1},
+        }
+        status, _, canvas = self.json_request(
+            "PUT", f"/api/canvas/canvases/{canvas_id}",
+            {"base_revision": 0, "document": document})
+        self.assertEqual(status, 200)
+        status, _, prepared = self.json_request(
+            "POST", "/api/canvas/runs/prepare",
+            {"canvas_id": canvas_id, "node_id": "gen1"})
+        self.assertEqual(status, 200)
+        status, _, submitted = self.json_request(
+            "POST", "/api/canvas/runs/submit",
+            {"token": prepared["token"], "snapshot": prepared["snapshot"]})
+        self.assertEqual(status, 202)
+        job_id = submitted["job_id"]
+        run_id = submitted["run_id"]
+        self.assertEqual(self.app.public_job(job_id)["run_id"], run_id)
+        self.assertEqual(self.app.public_job(job_id)["source"], "canvas")
+
+        self.app._update_job(
+            job_id, status="succeeded", media_url=f"/media/{job_id}")
+        status, _, pending = self.json_request(
+            "GET", f"/api/canvas/canvases/{canvas_id}/pending-results")
+        self.assertEqual((status, pending["results"][0]["run_id"]),
+                         (200, run_id))
+        status, _, added = self.json_request(
+            "POST", f"/api/canvas/canvases/{canvas_id}/results",
+            {"base_revision": canvas["revision"], "run_id": run_id})
+        self.assertEqual((status, added["created"]), (200, True))
+        status, _, repeated = self.json_request(
+            "POST", f"/api/canvas/canvases/{canvas_id}/results",
+            {"base_revision": canvas["revision"], "run_id": run_id})
+        self.assertEqual((status, repeated["created"]), (200, False))
+
+    def test_oversized_asset_upload_is_rejected_before_body_read_or_persist(self):
+        connection = http.client.HTTPConnection(
+            "127.0.0.1", self.port, timeout=5)
+        connection.putrequest("POST", "/api/canvas/assets", skip_host=True)
+        connection.putheader("Host", f"127.0.0.1:{self.port}")
+        connection.putheader("X-VidFast-Session", self.app.session_token)
+        connection.putheader("Content-Type", "multipart/form-data; boundary=x")
+        connection.putheader("Content-Length", str(202 * 1024 * 1024))
+        connection.endheaders()
+        response = connection.getresponse()
+        payload = json.loads(response.read().decode("utf-8"))
+        status = response.status
+        connection.close()
+        self.assertEqual(status, 413)
+        self.assertEqual(payload["error"]["code"], "request_too_large")
+        self.assertEqual(self.app.canvas_asset_store.list(), [])
 
 
 class ProbeAPITests(unittest.TestCase):
