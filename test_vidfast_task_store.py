@@ -36,6 +36,15 @@ class PersistentTaskStoreTests(unittest.TestCase):
         self.assertEqual(reloaded.get("j1")["task_id"], "T1")
         self.assertEqual(reloaded.get("j1")["prompt"], "一个测试任务")
 
+    def test_long_lived_store_observes_external_job_updates(self):
+        other = PersistentTaskStore(self.path, clock=lambda: 1001)
+        other.put("mcp-job", {
+            "status": "running", "provider": "comfyui", "task_id": "prompt-1",
+        })
+        self.assertEqual(self.store.get("mcp-job")["task_id"], "prompt-1")
+        other.update("mcp-job", status="succeeded")
+        self.assertEqual(self.store.list()[0]["status"], "succeeded")
+
     def test_history_file_is_only_readable_by_current_user(self):
         self.store.put("j1", {"status": "running", "prompt": "private"})
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)

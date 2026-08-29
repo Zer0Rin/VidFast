@@ -317,6 +317,9 @@ class CanvasRunServiceTests(unittest.TestCase):
              "media_url": "/media/job1"},
             {"id": "other", "status": "succeeded", "source": "quick",
              "canvas_id": canvas["id"], "node_id": "gen1", "run_id": "ignored"},
+            {"id": "native", "status": "succeeded", "source": "canvas",
+             "provider": "comfyui", "canvas_id": canvas["id"],
+             "node_id": "gen1", "run_id": "already-native", "updated_at": 1101},
         ]
         pending = self.service.pending_results(canvas["id"], jobs)
         self.assertEqual([item["run_id"] for item in pending], ["run-safe"])

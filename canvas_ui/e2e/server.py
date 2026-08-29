@@ -5,6 +5,9 @@ import signal
 import sys
 import tempfile
 import threading
+import base64
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
@@ -12,6 +15,58 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from vidfast_webui import WebUIApp, create_server  # noqa: E402
+
+
+class FakeComfyHandler(BaseHTTPRequestHandler):
+    png = base64.b64decode((
+        ROOT / "canvas_ui" / "e2e" / "fixtures" / "reference.png.b64"
+    ).read_text(encoding="utf-8").strip())
+
+    def log_message(self, *_args):
+        return
+
+    def _send(self, status, body, content_type):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length)
+        if self.path == "/upload/image":
+            self.server.upload_seen = bool(body)  # type: ignore[attr-defined]
+            payload = json.dumps({"name": "vidfast/reference.png"}).encode()
+            self._send(200, payload, "application/json")
+            return
+        if self.path == "/prompt":
+            self.server.prompt_payload = json.loads(body)  # type: ignore[attr-defined]
+            payload = json.dumps({"prompt_id": "comfy-e2e-1"}).encode()
+            self._send(200, payload, "application/json")
+            return
+        self._send(404, b"{}", "application/json")
+
+    def do_GET(self):
+        if self.path == "/state":
+            payload = json.dumps({
+                "upload_seen": getattr(self.server, "upload_seen", False),
+                "prompt_payload": getattr(self.server, "prompt_payload", None),
+            }).encode()
+            self._send(200, payload, "application/json")
+            return
+        if self.path == "/history/comfy-e2e-1":
+            payload = json.dumps({"comfy-e2e-1": {"outputs": {
+                "9": {"images": [{
+                    "filename": "comfy-result.png", "subfolder": "", "type": "output",
+                }]},
+            }}}).encode()
+            self._send(200, payload, "application/json")
+            return
+        if self.path.startswith("/view?"):
+            self._send(200, self.png, "image/png")
+            return
+        self._send(404, b"{}", "application/json")
 
 
 class ProviderGate:
@@ -121,6 +176,9 @@ class E2EApp(WebUIApp):
 
 def main():
     temporary = tempfile.TemporaryDirectory(prefix="vidfast-canvas-e2e-")
+    comfy_server = ThreadingHTTPServer(("127.0.0.1", 18766), FakeComfyHandler)
+    comfy_thread = threading.Thread(target=comfy_server.serve_forever, daemon=True)
+    comfy_thread.start()
     gate = ProviderGate()
     app = E2EApp(
         gate,
@@ -131,6 +189,7 @@ def main():
         thread_factory=lambda target, daemon=True: GatedThread(
             gate, target, daemon),
     )
+    app.comfyui_service.configure(["http://127.0.0.1:18766"])
     server = create_server("127.0.0.1", 18765, app)
 
     def stop(_signum, _frame):
@@ -142,6 +201,8 @@ def main():
         server.serve_forever()
     finally:
         server.server_close()
+        comfy_server.shutdown()
+        comfy_server.server_close()
         temporary.cleanup()
 
 

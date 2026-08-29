@@ -58,6 +58,21 @@ class PersistentTaskStore:
         self._items = OrderedDict()
         self._lock = threading.RLock()
         self._load()
+        self._signature = self._file_signature()
+
+    def _file_signature(self):
+        try:
+            value = self.path.stat()
+            return value.st_mtime_ns, value.st_size
+        except OSError:
+            return None
+
+    def _refresh_locked(self):
+        signature = self._file_signature()
+        if signature != self._signature:
+            self._items.clear()
+            self._load()
+            self._signature = self._file_signature()
 
     @staticmethod
     def _safe_assets(value):
@@ -275,6 +290,7 @@ class PersistentTaskStore:
                 os.fsync(output.fileno())
             os.replace(temporary, self.path)
             self._restrict_permissions(self.path)
+            self._signature = self._file_signature()
         finally:
             try:
                 temporary.unlink()
@@ -283,6 +299,7 @@ class PersistentTaskStore:
 
     def put(self, job_id, record):
         with self._lock:
+            self._refresh_locked()
             now = int(self.clock())
             value = dict(record or {})
             value.setdefault("created_at", now)
@@ -296,11 +313,13 @@ class PersistentTaskStore:
 
     def get(self, job_id):
         with self._lock:
+            self._refresh_locked()
             value = self._items.get(str(job_id))
             return copy.deepcopy(value) if value is not None else None
 
     def update(self, job_id, **changes):
         with self._lock:
+            self._refresh_locked()
             key = str(job_id)
             current = self._items.get(key)
             if current is None:
@@ -316,6 +335,7 @@ class PersistentTaskStore:
 
     def remove(self, job_id):
         with self._lock:
+            self._refresh_locked()
             if self._items.pop(str(job_id), None) is None:
                 return False
             self._persist_locked()
@@ -323,10 +343,12 @@ class PersistentTaskStore:
 
     def list(self):
         with self._lock:
+            self._refresh_locked()
             return self._newest_locked()
 
     def mark_interrupted(self):
         with self._lock:
+            self._refresh_locked()
             changed = []
             now = int(self.clock())
             for job_id, record in self._items.items():

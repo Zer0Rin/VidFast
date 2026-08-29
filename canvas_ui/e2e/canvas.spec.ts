@@ -88,8 +88,65 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
     (nodes) => nodes.map((node) => node.getAttribute('data-id')));
   expect(new Set(resultIds).size).toBe(2);
 
+  const sessionToken = await page.evaluate(async () => {
+    const response = await fetch('/api/canvas/bootstrap');
+    return (await response.json() as { session_token: string }).session_token;
+  });
+  const workflowResponse = await page.request.post('/api/canvas/comfyui/workflows', {
+    headers: { 'X-VidFast-Session': sessionToken },
+    data: {
+      schema_version: 1, id: 'e2e_comfy', name: 'E2E Comfy',
+      prompt: {
+        '3': { class_type: 'LoadImage', inputs: { image: 'reference.png' } },
+        '4': { class_type: 'KSampler', inputs: { steps: 20, image: ['3', 0] } },
+        '9': { class_type: 'SaveImage', inputs: { images: ['4', 0] } },
+      },
+      bindings: {
+        input_image: { node_id: '3', input: 'image', type: 'asset', kind: 'image' },
+        steps: { node_id: '4', input: 'steps', type: 'integer', min: 1, max: 50 },
+      },
+    },
+  });
+  expect(workflowResponse.status()).toBe(201);
+  await page.reload();
+  await page.getByLabel('新增节点').selectOption('comfyui');
+  const comfyNode = page.locator('.react-flow__node-comfyui');
+  await comfyNode.click();
+  await page.getByRole('combobox', { name: '本地工作流' }).selectOption('e2e_comfy');
+  await connect(
+    page,
+    page.locator('.react-flow__node-asset .react-flow__handle[data-handleid="output"]'),
+    comfyNode.locator('.react-flow__handle[data-handleid="input"]'),
+  );
+  await comfyNode.getByRole('button', { name: '运行' }).click();
+  await expect(page.getByRole('dialog', { name: '确认本次生成快照' })).toContainText(
+    'ComfyUI · E2E Comfy');
+  await page.getByRole('button', { name: '确认并运行' }).click();
   await page.getByRole('button', { name: /任务/ }).click();
-  await expect(page.getByText('画布任务')).toHaveCount(2);
+  await expect(page.getByText('排队中')).toBeVisible();
+  const comfyJobs = (await (await page.request.get('/api/jobs')).json()).jobs as Array<{
+    id: string; provider?: string;
+  }>;
+  const comfyJob = comfyJobs.find((job) => job.provider === 'comfyui');
+  if (!comfyJob) throw new Error('ComfyUI job was not persisted');
+  await page.request.get(`/api/jobs/${comfyJob.id}`);
+  await page.getByRole('button', { name: '关闭' }).click();
+  await expect(page.locator('.react-flow__node-result')).toHaveCount(3, { timeout: 10_000 });
+  await expect(page.locator('.react-flow__node-result img')).toHaveAttribute(
+    'src', /^\/api\/canvas\/assets\/[A-Za-z0-9_-]+\/content$/);
+  const comfyState = await (
+    await page.request.get('http://127.0.0.1:18766/state')).json() as {
+      upload_seen: boolean;
+      prompt_payload: { prompt: Record<string, { inputs: Record<string, unknown> }> };
+    };
+  expect(comfyState.upload_seen).toBe(true);
+  expect(comfyState.prompt_payload.prompt['3']?.inputs.image).toBe(
+    'vidfast/reference.png');
+  expect(comfyState.prompt_payload.prompt['4']?.inputs.steps).toBe(20);
+
+  await page.getByRole('button', { name: /任务/ }).click();
+  await expect(page.getByText('画布任务')).toHaveCount(3);
+  await expect(page.locator('.task-drawer').getByText('ComfyUI · E2E Comfy')).toBeVisible();
   await page.getByRole('button', { name: '关闭' }).click();
 
   await page.getByRole('complementary', { name: '项目' }).getByText(

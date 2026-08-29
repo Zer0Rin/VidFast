@@ -480,6 +480,7 @@ class CanvasRunService:
             run_id = job.get("run_id")
             node_id = job.get("node_id")
             if (job.get("status") != "succeeded" or
+                    job.get("provider") in {"comfyui", "video"} or
                     job.get("source") != "canvas" or
                     job.get("canvas_id") != canvas_id or
                     run_id in existing or

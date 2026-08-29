@@ -6,6 +6,7 @@ import io
 import json
 import tempfile
 import unittest
+import warnings
 import zipfile
 from pathlib import Path
 
@@ -72,7 +73,9 @@ class WorkflowPackageTests(unittest.TestCase):
                 }))
                 info = zipfile.ZipInfo(name)
                 info.external_attr = external_attr
-                package.writestr(info, b"x")
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", UserWarning)
+                    package.writestr(info, b"x")
             cases[label] = buffer.getvalue()
         for label, archive in cases.items():
             with self.subTest(label=label), self.assertRaises(WorkflowPackageError):
