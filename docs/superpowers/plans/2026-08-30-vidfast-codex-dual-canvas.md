@@ -34,7 +34,7 @@
 - Produces: schema 2 canvas fields `kind`, `codex_binding`, `composer`, `nodes`, `edges`, `viewport`
 - Produces: schema 1 projects/canvases are atomically migrated to schema 2 on load
 
-- [ ] **Step 1: Write migration and kind tests**
+- [x] **Step 1: Write migration and kind tests**
 
 ```python
 def test_schema_one_canvas_migrates_to_classic_without_losing_graph(self):
@@ -53,13 +53,13 @@ def test_create_canvas_requires_classic_or_smart_kind(self):
     assert error.value.code == "invalid_canvas_kind"
 ```
 
-- [ ] **Step 2: Run the focused test and verify failure**
+- [x] **Step 2: Run the focused test and verify failure**
 
 Run: `python3 -m unittest test_vidfast_canvas_store.CanvasStoreTests.test_schema_one_canvas_migrates_to_classic_without_losing_graph test_vidfast_canvas_store.CanvasStoreTests.test_create_canvas_requires_classic_or_smart_kind -v`
 
 Expected: FAIL because schema 1 is rejected and `create_canvas` has no `kind` parameter.
 
-- [ ] **Step 3: Implement atomic schema migration and closed kind validation**
+- [x] **Step 3: Implement atomic schema migration and closed kind validation**
 
 ```python
 SCHEMA_VERSION = 2
@@ -81,13 +81,13 @@ def create_canvas(self, project_id, title, kind="classic"):
     # Preserve the existing atomic create path and initialize schema 2 fields.
 ```
 
-- [ ] **Step 4: Run store regression tests**
+- [x] **Step 4: Run store regression tests**
 
 Run: `python3 -m unittest test_vidfast_canvas_store -v`
 
 Expected: all store tests PASS and legacy fixtures are rewritten only after successful validation.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add vidfast_canvas_store.py test_vidfast_canvas_store.py
@@ -112,7 +112,7 @@ git commit -m "feat: migrate canvases to typed schema two"
 - Produces: app view state `{page: 'projects'|'project'|'canvas', projectId?, canvasId?}`
 - Produces: `CanvasApi.createCanvas(projectId, title, kind)`
 
-- [ ] **Step 1: Write the failing project-flow tests**
+- [x] **Step 1: Write the failing project-flow tests**
 
 ```tsx
 it('enters the new empty project and offers both canvas types', async () => {
@@ -125,13 +125,13 @@ it('enters the new empty project and offers both canvas types', async () => {
 });
 ```
 
-- [ ] **Step 2: Run tests and verify the stale local project state fails**
+- [x] **Step 2: Run tests and verify the stale local project state fails**
 
 Run: `cd canvas_ui && npm test -- ProjectHome.test.tsx api.test.ts`
 
 Expected: FAIL because project creation only appends to bootstrap and never changes the active view.
 
-- [ ] **Step 3: Implement explicit page navigation and canvas launcher**
+- [x] **Step 3: Implement explicit page navigation and canvas launcher**
 
 ```tsx
 const [location, setLocation] = useState<AppLocation>({ page: 'projects' });
@@ -152,13 +152,13 @@ async function createCanvas(kind: CanvasKind, title: string) {
 
 On bootstrap, restore `vidfast:last-canvas` only when it still belongs to a live project; otherwise restore `vidfast:last-project`, otherwise show the project index. Project cards show both canvas counts and unfinished job/request counts computed from private bootstrap data.
 
-- [ ] **Step 4: Verify project and canvas navigation**
+- [x] **Step 4: Verify project and canvas navigation**
 
 Run: `cd canvas_ui && npm test -- ProjectHome.test.tsx api.test.ts && npm run typecheck`
 
 Expected: PASS; a new project renders its own empty page and each launcher sends the selected kind.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add canvas_ui/src/types.ts canvas_ui/src/api.ts canvas_ui/src/App.tsx canvas_ui/src/components/ProjectBrowser.tsx canvas_ui/src/components/ProjectHome.tsx canvas_ui/src/components/CanvasLauncher.tsx canvas_ui/src/components/ProjectHome.test.tsx canvas_ui/src/api.test.ts canvas_ui/src/styles.css
@@ -188,7 +188,7 @@ git commit -m "fix: make project creation enter a usable project home"
 - Produces: rename, duplicate, move, trash, restore and purge UI around typed APIs
 - Produces: searchable project asset list with drag payload `application/x-vidfast-asset-id`
 
-- [ ] **Step 1: Add lifecycle and asset-library tests**
+- [x] **Step 1: Add lifecycle and asset-library tests**
 
 ```tsx
 it('filters assets and exposes a managed drag id', async () => {
@@ -201,13 +201,13 @@ it('filters assets and exposes a managed drag id', async () => {
 });
 ```
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cd canvas_ui && npm test -- AssetLibrary.test.tsx`
 
 Expected: FAIL because no persistent asset library or lifecycle surface exists.
 
-- [ ] **Step 3: Implement lifecycle actions and shared asset library**
+- [x] **Step 3: Implement lifecycle actions and shared asset library**
 
 ```ts
 export interface CanvasListFilters { project_id?: string; deleted?: boolean }
@@ -220,13 +220,13 @@ async moveCanvas(id: string, projectId: string, baseRevision: number) {
 
 Backend lifecycle methods validate that the destination project is live, update project ownership atomically, reject moving a referenced asset away from a canvas in its original project, and update timestamps. Implement visible menus with confirmation only for permanent deletion, block deletion of the default project, and refresh lists from returned server records rather than optimistic guessed records.
 
-- [ ] **Step 4: Run component, API and browser lifecycle tests**
+- [x] **Step 4: Run component, API and browser lifecycle tests**
 
 Run: `python3 -m unittest test_vidfast_canvas_store test_vidfast_canvas_assets test_vidfast_webui.CanvasWebUITests -v && cd canvas_ui && npm test && npm run typecheck`
 
 Expected: PASS; rename/duplicate/trash/restore/purge call the exact routes and assets remain managed IDs.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add canvas_ui/src/api.ts canvas_ui/src/components/ProjectHome.tsx canvas_ui/src/components/RecycleBin.tsx canvas_ui/src/components/AssetLibrary.tsx canvas_ui/src/components/AssetLibrary.test.tsx canvas_ui/src/App.tsx canvas_ui/src/styles.css canvas_ui/e2e/canvas.spec.ts vidfast_canvas_store.py vidfast_canvas_assets.py vidfast_webui.py test_vidfast_canvas_store.py test_vidfast_canvas_assets.py test_vidfast_webui.py
@@ -247,7 +247,7 @@ git commit -m "feat: add project lifecycle and shared asset library"
 - Produces: `CanvasGraphService.apply(canvas_id, base_revision, operations, idempotency_key) -> CanvasRecord`
 - Operation union: `add_nodes`, `update_nodes`, `move_nodes`, `connect_nodes`, `delete_nodes`, `set_project`, `set_codex_binding`
 
-- [ ] **Step 1: Write patch contract tests**
+- [x] **Step 1: Write patch contract tests**
 
 ```python
 def test_patch_is_atomic_revision_checked_and_idempotent(self):
@@ -258,13 +258,13 @@ def test_patch_is_atomic_revision_checked_and_idempotent(self):
         graph.apply("c1", 1, [{"op": "move_nodes", "positions": {"n1": {"x": 2, "y": 3}}}], "key-2")
 ```
 
-- [ ] **Step 2: Run and verify missing service failure**
+- [x] **Step 2: Run and verify missing service failure**
 
 Run: `python3 -m unittest test_vidfast_canvas_graph -v`
 
 Expected: FAIL importing `vidfast_canvas_graph`.
 
-- [ ] **Step 3: Implement closed operations and POST patch route**
+- [x] **Step 3: Implement closed operations and POST patch route**
 
 ```python
 def apply(self, canvas_id, base_revision, operations, idempotency_key):
@@ -280,13 +280,13 @@ def apply(self, canvas_id, base_revision, operations, idempotency_key):
     return saved
 ```
 
-- [ ] **Step 4: Run graph and HTTP contract regressions**
+- [x] **Step 4: Run graph and HTTP contract regressions**
 
 Run: `python3 -m unittest test_vidfast_canvas_graph test_vidfast_webui.CanvasWebUITests -v`
 
 Expected: PASS; unknown operations and unknown fields return stable 400 errors, stale revisions return 409 with `latest`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add vidfast_canvas_graph.py test_vidfast_canvas_graph.py vidfast_canvas_store.py vidfast_webui.py test_vidfast_webui.py canvas_ui/src/api.ts
@@ -308,7 +308,7 @@ git commit -m "feat: add revision-safe canvas graph patches"
 - Produces: `claim_request`, `cancel_request`, `fail_request`, `list_requests`, `get_request`
 - Writes: `canvas/codex/<canvas-id>/context.md` and `requests/<run-id>.json`
 
-- [ ] **Step 1: Write state-machine and frozen-snapshot tests**
+- [x] **Step 1: Write state-machine and frozen-snapshot tests**
 
 ```python
 def test_request_freezes_revision_graph_and_assets(self):
@@ -324,13 +324,13 @@ def test_claim_cancel_and_retry_are_durable(self):
     self.assertEqual(reopened.get_request("c1", run_id)["status"], "claimed")
 ```
 
-- [ ] **Step 2: Run and verify import failure**
+- [x] **Step 2: Run and verify import failure**
 
 Run: `python3 -m unittest test_vidfast_codex_mailbox -v`
 
 Expected: FAIL because the mailbox module does not exist.
 
-- [ ] **Step 3: Implement atomic request files and context generation**
+- [x] **Step 3: Implement atomic request files and context generation**
 
 ```python
 REQUEST_STATES = {"waiting_codex", "claimed", "delivered", "validating", "imported", "failed", "cancelled", "quarantined"}
@@ -347,13 +347,13 @@ def create_request(self, canvas_id, node_ids, mode, base_revision, composer=None
     return self._public(record)
 ```
 
-- [ ] **Step 4: Run mailbox and web route tests**
+- [x] **Step 4: Run mailbox and web route tests**
 
 Run: `python3 -m unittest test_vidfast_codex_mailbox test_vidfast_webui.CanvasWebUITests -v`
 
 Expected: PASS; reload retains requests and no request contains an original absolute asset path.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add vidfast_codex_mailbox.py test_vidfast_codex_mailbox.py vidfast_webui.py test_vidfast_webui.py
@@ -374,7 +374,7 @@ git commit -m "feat: add durable Codex canvas requests"
 - Produces: `CodexMailbox.recover_ready_deliveries() -> list[DeliveryResult]`
 - Delivery idempotency key is exactly `run_id`
 
-- [ ] **Step 1: Write actual-directory delivery tests**
+- [x] **Step 1: Write actual-directory delivery tests**
 
 ```python
 def test_ready_text_and_png_import_once_and_append_result(self):
@@ -401,13 +401,13 @@ def test_deleted_source_becomes_unattached_and_symlink_is_quarantined(self):
     self.assertEqual(mailbox.get_request("c1", other["run_id"])["status"], "quarantined")
 ```
 
-- [ ] **Step 2: Run and verify failures**
+- [x] **Step 2: Run and verify failures**
 
 Run: `python3 -m unittest test_vidfast_codex_mailbox.CodexDeliveryTests -v`
 
 Expected: FAIL because delivery publication and READY recovery are absent.
 
-- [ ] **Step 3: Implement one validation/import path**
+- [x] **Step 3: Implement one validation/import path**
 
 ```python
 def publish_delivery(self, canvas_id, run_id):
@@ -422,13 +422,13 @@ def publish_delivery(self, canvas_id, run_id):
 
 Validation rejects absolute paths, `..`, symlinks, non-regular files, mismatched IDs/MIME, invalid UTF-8 and configured size overflow before importing any file.
 
-- [ ] **Step 4: Run delivery, asset and store regressions**
+- [x] **Step 4: Run delivery, asset and store regressions**
 
 Run: `python3 -m unittest test_vidfast_codex_mailbox test_vidfast_canvas_assets test_vidfast_canvas_store -v`
 
 Expected: PASS; duplicate publication returns the first imported IDs and startup recovery imports every valid READY delivery exactly once.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add vidfast_codex_mailbox.py test_vidfast_codex_mailbox.py vidfast_canvas_assets.py vidfast_canvas_graph.py vidfast_webui.py
@@ -447,7 +447,7 @@ git commit -m "feat: import Codex deliveries as immutable results"
 - Tool names exactly match design section 8; tools delegate to stores/services rather than HTTP loopback
 - Produces CLI: `python3 vidfast_mcp_server.py --output-dir <path>`
 
-- [ ] **Step 1: Write JSON-RPC and tool contract tests**
+- [x] **Step 1: Write JSON-RPC and tool contract tests**
 
 ```python
 def test_initialize_and_tools_list_are_valid_mcp_messages(self):
@@ -461,13 +461,13 @@ def test_tools_call_modifies_the_real_canvas_store(self):
     self.assertEqual(store.get_canvas("c1")["nodes"][0]["id"], "n1")
 ```
 
-- [ ] **Step 2: Run and verify missing server failure**
+- [x] **Step 2: Run and verify missing server failure**
 
 Run: `python3 -m unittest test_vidfast_mcp_server -v`
 
 Expected: FAIL importing the MCP server.
 
-- [ ] **Step 3: Implement newline-delimited stdio MCP transport and closed tool schemas**
+- [x] **Step 3: Implement newline-delimited stdio MCP transport and closed tool schemas**
 
 ```python
 def dispatch(message, services):
@@ -483,13 +483,13 @@ def dispatch(message, services):
 
 The server writes protocol frames only to stdout, diagnostics only to stderr, and never starts the VidFast web server or a Codex process.
 
-- [ ] **Step 4: Run protocol tests and a real subprocess smoke test**
+- [x] **Step 4: Run protocol tests and a real subprocess smoke test**
 
 Run: `python3 -m unittest test_vidfast_mcp_server -v && printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' | python3 vidfast_mcp_server.py --output-dir /tmp/vidfast-mcp-smoke`
 
 Expected: tests PASS and stdout contains one valid JSON-RPC result with server name `vidfast`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add vidfast_mcp_server.py test_vidfast_mcp_server.py README.md
@@ -512,7 +512,7 @@ git commit -m "feat: expose canvas workflows through local MCP"
 - Consumes: request endpoints and mailbox states from Tasks 5–6
 - Produces: “交给 Codex” creates only a local request; “复制绑定提示” never invokes Codex
 
-- [ ] **Step 1: Write UI behavior tests**
+- [x] **Step 1: Write UI behavior tests**
 
 ```tsx
 it('creates a local request and explains the manual Codex continuation', async () => {
@@ -524,13 +524,13 @@ it('creates a local request and explains the manual Codex continuation', async (
 });
 ```
 
-- [ ] **Step 2: Run and verify missing UI failure**
+- [x] **Step 2: Run and verify missing UI failure**
 
 Run: `cd canvas_ui && npm test -- CodexHandoff.test.tsx`
 
 Expected: FAIL because no handoff component exists.
 
-- [ ] **Step 3: Implement request, binding prompt, status, cancel and recovery UI**
+- [x] **Step 3: Implement request, binding prompt, status, cancel and recovery UI**
 
 ```tsx
 const request = await api.createCodexRequest({
@@ -542,13 +542,13 @@ const request = await api.createCodexRequest({
 setNotice({ tone: 'success', text: `待办 ${request.run_id} 已写入本地；请回到绑定的 Codex 任务处理待办。` });
 ```
 
-- [ ] **Step 4: Run frontend tests and typecheck**
+- [x] **Step 4: Run frontend tests and typecheck**
 
 Run: `cd canvas_ui && npm test && npm run typecheck`
 
 Expected: PASS; no component contains Codex URL, token, App Server or automatic wake-up logic.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add canvas_ui/src/components/CodexHandoff.tsx canvas_ui/src/components/CodexHandoff.test.tsx canvas_ui/src/components/RecoveryInbox.tsx canvas_ui/src/components/TaskDrawer.tsx canvas_ui/src/api.ts canvas_ui/src/types.ts canvas_ui/src/App.tsx canvas_ui/src/styles.css
@@ -576,7 +576,7 @@ git commit -m "feat: add manual Codex canvas handoff"
 - Produces: versioned workflow JSON import/export that appends remapped IDs
 - Produces: ZIP export with `workflow.json` and referenced managed assets; ZIP import validates and registers assets before appending nodes
 
-- [ ] **Step 1: Write reducer and workflow transfer tests**
+- [x] **Step 1: Write reducer and workflow transfer tests**
 
 ```ts
 it('duplicates selection and remaps internal edges without mutating originals', () => {
@@ -592,13 +592,13 @@ it('imports a workflow by remapping every node and edge id', () => {
 });
 ```
 
-- [ ] **Step 2: Run and verify missing actions fail**
+- [x] **Step 2: Run and verify missing actions fail**
 
 Run: `cd canvas_ui && npm test -- canvasReducer.test.ts WorkflowTransfer.test.tsx`
 
 Expected: FAIL for unknown actions and missing workflow module.
 
-- [ ] **Step 3: Implement shared interaction layer**
+- [x] **Step 3: Implement shared interaction layer**
 
 ```ts
 type ExistingCanvasAction =
@@ -618,13 +618,13 @@ export type CanvasAction =
 
 Use XYFlow built-in selection/minimap/fit-view events, keep all graph mutations in the reducer, and validate imported node data through the same closed frontend definitions before dispatch. The ZIP endpoint uses `zipfile.ZipFile`, rejects duplicate member names, absolute/traversal paths and symlinks, imports assets through `CanvasAssetStore`, remaps their managed IDs, then appends the validated workflow.
 
-- [ ] **Step 4: Run full frontend tests**
+- [x] **Step 4: Run full frontend tests**
 
 Run: `python3 -m unittest test_vidfast_webui.CanvasWebUITests -v && cd canvas_ui && npm test && npm run typecheck`
 
 Expected: PASS; undo restores every graph mutation and imported workflows do not collide with existing IDs.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add canvas_ui/src/state/canvasReducer.ts canvas_ui/src/state/canvasReducer.test.ts canvas_ui/src/editor/CanvasWorkspace.tsx canvas_ui/src/editor/CreateMenu.tsx canvas_ui/src/editor/WorkflowTransfer.tsx canvas_ui/src/editor/WorkflowTransfer.test.tsx canvas_ui/src/editor/connectionRules.ts canvas_ui/src/styles.css vidfast_webui.py test_vidfast_webui.py
@@ -652,7 +652,7 @@ git commit -m "feat: complete shared canvas editing interactions"
 - Produces all schema 2 node types and closed data fields
 - LLM/image nodes create Codex requests; video uses existing prepare/confirm/submit; ComfyUI uses Task 12
 
-- [ ] **Step 1: Write backend schema and frontend port tests**
+- [x] **Step 1: Write backend schema and frontend port tests**
 
 ```python
 def test_schema_two_accepts_declared_nodes_and_rejects_unknown_data(self):
@@ -668,13 +668,13 @@ expect(isValidConnection(videoOutput, llmPrompt)).toBe(false);
 expect(isValidConnection(loopOutput, loopInput)).toBe(false);
 ```
 
-- [ ] **Step 2: Run and verify unsupported node failures**
+- [x] **Step 2: Run and verify unsupported node failures**
 
 Run: `python3 -m unittest test_vidfast_canvas_store -v && cd canvas_ui && npm test -- connectionRules.test.ts NodeInspector.test.tsx`
 
 Expected: FAIL because only four node types exist.
 
-- [ ] **Step 3: Implement typed nodes, ports and inspector forms**
+- [x] **Step 3: Implement typed nodes, ports and inspector forms**
 
 ```ts
 export type NodeType = 'asset' | 'prompt' | 'llm' | 'image_generation' | 'video_generation' | 'comfyui' | 'group' | 'loop' | 'result';
@@ -687,13 +687,13 @@ export interface LoopNodeData extends Record<string, unknown> {
 
 Result nodes render text, image, video or audio based on managed output metadata; they never interpret arbitrary HTML from `result.md`.
 
-- [ ] **Step 4: Run backend and frontend node suites**
+- [x] **Step 4: Run backend and frontend node suites**
 
 Run: `python3 -m unittest test_vidfast_canvas_store -v && cd canvas_ui && npm test && npm run typecheck`
 
 Expected: PASS; every port accepts only documented source kinds and loop count 0 or 21 is rejected server-side.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add vidfast_canvas_store.py test_vidfast_canvas_store.py canvas_ui/src/types.ts canvas_ui/src/nodes/LlmNode.tsx canvas_ui/src/nodes/ImageGenerationNode.tsx canvas_ui/src/nodes/ComfyUINode.tsx canvas_ui/src/nodes/GroupNode.tsx canvas_ui/src/nodes/LoopNode.tsx canvas_ui/src/nodes/ResultNode.tsx canvas_ui/src/components/NodeInspector.tsx canvas_ui/src/components/NodeInspector.test.tsx canvas_ui/src/editor/connectionRules.ts canvas_ui/src/editor/connectionRules.test.ts
@@ -717,7 +717,7 @@ git commit -m "feat: add complete classic canvas node set"
 - Produces: smart composer modes `codex_llm`, `codex_image`, `vidfast_video`, `comfyui`
 - Produces finite dependency-ordered request snapshot including groups and loops
 
-- [ ] **Step 1: Write composer and snapshot tests**
+- [x] **Step 1: Write composer and snapshot tests**
 
 ```tsx
 it('freezes the complete smart graph and composer parameters', async () => {
@@ -732,13 +732,13 @@ it('freezes the complete smart graph and composer parameters', async () => {
 });
 ```
 
-- [ ] **Step 2: Run and verify missing smart editor failure**
+- [x] **Step 2: Run and verify missing smart editor failure**
 
 Run: `cd canvas_ui && npm test -- SmartCanvas.test.tsx`
 
 Expected: FAIL importing SmartCanvas.
 
-- [ ] **Step 3: Implement smart canvas and server-side finite workflow validation**
+- [x] **Step 3: Implement smart canvas and server-side finite workflow validation**
 
 ```ts
 interface SmartComposerState {
@@ -751,13 +751,13 @@ interface SmartComposerState {
 
 Reject dependency cycles, missing managed assets and loops outside 1..20 when the mailbox freezes the request; display the exact validation message in the composer.
 
-- [ ] **Step 4: Run smart frontend and mailbox tests**
+- [x] **Step 4: Run smart frontend and mailbox tests**
 
 Run: `cd canvas_ui && npm test -- SmartCanvas.test.tsx && npm run typecheck && cd .. && python3 -m unittest test_vidfast_codex_mailbox -v`
 
 Expected: PASS; smart state survives save/reload and request JSON contains a complete immutable workflow snapshot.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add canvas_ui/src/editor/SmartCanvas.tsx canvas_ui/src/editor/SmartComposer.tsx canvas_ui/src/editor/SmartCanvas.test.tsx canvas_ui/src/App.tsx canvas_ui/src/types.ts canvas_ui/src/styles.css vidfast_codex_mailbox.py test_vidfast_codex_mailbox.py
@@ -783,7 +783,7 @@ git commit -m "feat: add Codex-driven smart canvas composer"
 - Produces: `ComfyUIService.submit_run(snapshot) -> PublicJob`
 - Uses ComfyUI `/upload/image`, `/prompt`, `/history/{prompt_id}`, `/view`
 
-- [ ] **Step 1: Write fake-ComfyUI contract tests**
+- [x] **Step 1: Write fake-ComfyUI contract tests**
 
 ```python
 def test_workflow_upload_prompt_poll_and_output_import(self):
@@ -796,13 +796,13 @@ def test_workflow_upload_prompt_poll_and_output_import(self):
     self.assertEqual(canvas_results(job["run_id"]), 1)
 ```
 
-- [ ] **Step 2: Run and verify missing adapter failure**
+- [x] **Step 2: Run and verify missing adapter failure**
 
 Run: `python3 -m unittest test_vidfast_comfyui -v`
 
 Expected: FAIL importing `vidfast_comfyui`.
 
-- [ ] **Step 3: Implement configurable local adapter and recovery**
+- [x] **Step 3: Implement configurable local adapter and recovery**
 
 ```python
 class ComfyUIService:
@@ -818,13 +818,13 @@ class ComfyUIService:
 
 Persist `prompt_id` before polling, resume submitted jobs after restart without posting `/prompt` again, import each output as a managed asset, and append one result node per output.
 
-- [ ] **Step 4: Run adapter, MCP and web regressions**
+- [x] **Step 4: Run adapter, MCP and web regressions**
 
 Run: `python3 -m unittest test_vidfast_comfyui test_vidfast_mcp_server test_vidfast_webui -v`
 
 Expected: PASS; the fake server observes one `/prompt` submission and restart resumes from the stored `prompt_id`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add vidfast_comfyui.py test_vidfast_comfyui.py vidfast_task_store.py vidfast_webui.py test_vidfast_webui.py vidfast_mcp_server.py test_vidfast_mcp_server.py canvas_ui/src/api.ts canvas_ui/src/components/NodeInspector.tsx canvas_ui/src/components/ConfirmRunDialog.tsx
@@ -848,7 +848,7 @@ git commit -m "feat: run local ComfyUI workflows from canvases"
 - Produces deterministic local fake video and ComfyUI providers
 - Produces verifier that compares page-created IDs with projects.json, canvas JSON, request JSON, asset index and job records
 
-- [ ] **Step 1: Write failing end-to-end scenarios**
+- [x] **Step 1: Write failing end-to-end scenarios**
 
 ```ts
 test('project, both canvases, Codex delivery and restart remain consistent', async ({ page }) => {
@@ -865,13 +865,13 @@ test('project, both canvases, Codex delivery and restart remain consistent', asy
 });
 ```
 
-- [ ] **Step 2: Build and run E2E to expose remaining gaps**
+- [x] **Step 2: Build and run E2E to expose remaining gaps**
 
 Run: `cd canvas_ui && npm run build && npm run e2e`
 
 Expected: FAIL at the first not-yet-integrated browser or disk behavior; preserve the trace as evidence for the repair.
 
-- [ ] **Step 3: Implement fixtures and an exact consistency verifier**
+- [x] **Step 3: Implement fixtures and an exact consistency verifier**
 
 ```python
 def verify(root, canvas_id, run_id):
@@ -885,13 +885,13 @@ def verify(root, canvas_id, run_id):
         assert asset_id in assets and managed_file(root, assets[asset_id]).is_file()
 ```
 
-- [ ] **Step 4: Run full automated acceptance**
+- [x] **Step 4: Run full automated acceptance**
 
 Run: `python3 -m unittest discover -p 'test_*.py' -v && cd canvas_ui && npm test && npm run build && npm run e2e`
 
 Expected: all Python, Vitest, typecheck/build and Playwright tests PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add canvas_ui/e2e/server.py canvas_ui/e2e/canvas.spec.ts canvas_ui/e2e/codex-delivery.spec.ts canvas_ui/e2e/comfyui.spec.ts scripts/verify_canvas_delivery.py test_verify_canvas_delivery.py README.md webui/canvas
@@ -909,19 +909,19 @@ git commit -m "test: verify dual canvas workflows end to end"
 - Produces a user-readable acceptance report mapping each observed result to the function it proves
 - Does not mark complete while any obvious functional break remains
 
-- [ ] **Step 1: Start the built application with an isolated real output directory**
+- [x] **Step 1: Start the built application with an isolated real output directory**
 
 Run: `tmpdir=$(mktemp -d /tmp/vidfast-acceptance.XXXXXX) && python3 vidfast_webui.py --output-dir "$tmpdir" --no-browser`
 
 Expected: server starts on loopback and `/canvas/` serves the newly built bundle.
 
-- [ ] **Step 2: Execute the ten design acceptance scenarios in the actual browser**
+- [x] **Step 2: Execute the ten design acceptance scenarios in the actual browser**
 
 Use the real page to create a project, both canvas types, nodes, connections, copies, undo/redo, workflow export/import, Codex request and READY text/image delivery; run fake video and fake ComfyUI; restart the server and reopen the same project.
 
 Expected: visible page records, HTTP records and on-disk JSON/media agree for every stable ID and status.
 
-- [ ] **Step 3: Record evidence and meaning, not just pass/fail**
+- [x] **Step 3: Record evidence and meaning, not just pass/fail**
 
 ```markdown
 | Observed result | Evidence | Function proven |
@@ -931,7 +931,7 @@ Expected: visible page records, HTTP records and on-disk JSON/media agree for ev
 | restart shows the same pending/completed jobs | before/after API snapshots | durable recovery without duplicate submission |
 ```
 
-- [ ] **Step 4: For each discovered functional issue, repair in this order**
+- [x] **Step 4: For each discovered functional issue, repair in this order**
 
 1. Add the observed failing scenario to the closest automated test.
 2. If the accepted design assumption was wrong or incomplete, patch the design or acceptance document first.
@@ -939,13 +939,13 @@ Expected: visible page records, HTTP records and on-disk JSON/media agree for ev
 4. Re-run the focused test, then the browser scenario, then the complete regression command from Task 13.
 5. Repeat until another complete real-page pass reveals no obvious functional issue.
 
-- [ ] **Step 5: Run final clean verification and inspect repository scope**
+- [x] **Step 5: Run final clean verification and inspect repository scope**
 
 Run: `python3 -m unittest discover -p 'test_*.py' -v && cd canvas_ui && npm test && npm run build && npm run e2e && cd .. && git diff --check && git status --short`
 
 Expected: every suite PASS, `git diff --check` is empty, only intentional files are modified, and `画布/` remains untouched and untracked.
 
-- [ ] **Step 6: Commit acceptance evidence and any final repairs**
+- [x] **Step 6: Commit acceptance evidence and any final repairs**
 
 ```bash
 git add docs/acceptance/2026-08-30-codex-dual-canvas.md docs/superpowers/specs/2026-08-30-vidfast-codex-canvas-design.md
