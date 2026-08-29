@@ -770,11 +770,11 @@ git commit -m "feat: run paid canvas jobs safely"
 - Consumes: the complete local app and production `webui/canvas/` build.
 - Produces: a reproducible offline browser acceptance test and user/developer documentation.
 
-- [ ] **Step 1: Create an isolated fake-provider test server**
+- [x] **Step 1: Create an isolated fake-provider test server**
 
 `canvas_ui/e2e/server.py` adds the repository root to `sys.path` using `Path(__file__).resolve().parents[2]`, creates a temporary output directory, injects a fake client whose `generate()` calls `on_task("platform-e2e-1")` then returns a deterministic successful result, and whose `download_video()` writes fixed local bytes. Start `create_server("127.0.0.1", 18765, app)` and handle SIGTERM by closing the server and temporary directory. Any unexpected network method raises `AssertionError`.
 
-- [ ] **Step 2: Configure Playwright**
+- [x] **Step 2: Configure Playwright**
 
 Use:
 
@@ -795,7 +795,7 @@ export default defineConfig({
 
 Do not use fixed sleeps; use Playwright locators and web-first assertions.
 
-- [ ] **Step 3: Write the end-to-end acceptance flow**
+- [x] **Step 3: Write the end-to-end acceptance flow**
 
 The test must:
 
@@ -811,7 +811,7 @@ The test must:
 10. Trigger a second run and assert there are two distinct result nodes.
 11. Verify the global task drawer contains both canvas jobs.
 
-- [ ] **Step 4: Document runtime and development workflows**
+- [x] **Step 4: Document runtime and development workflows**
 
 Update README with:
 
@@ -822,7 +822,7 @@ Update README with:
 - Developers use Node 22.12+, `cd canvas_ui && npm ci`, `npm test`, `npm run build`, and `npx playwright install chromium` before `npm run e2e`.
 - `画布/` is not a runtime dependency or migration source.
 
-- [ ] **Step 5: Run the full verification matrix**
+- [x] **Step 5: Run the full verification matrix**
 
 Run:
 
@@ -850,7 +850,7 @@ Expected:
 - `git diff --check` prints nothing.
 - `git status --short` shows only intended canvas changes plus the pre-existing untracked `画布/` directory.
 
-- [ ] **Step 6: Commit the verified feature**
+- [x] **Step 6: Commit the verified feature**
 
 ```bash
 git add README.md canvas_ui webui/canvas

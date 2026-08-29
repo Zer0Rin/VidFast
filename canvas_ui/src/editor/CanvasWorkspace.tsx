@@ -18,7 +18,13 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import '@xyflow/react/dist/style.css';
 
-import type { AssetRecord, CanvasEdge, CanvasNode, CanvasRecord } from '../types';
+import type {
+  AssetRecord,
+  CanvasEdge,
+  CanvasNode,
+  CanvasRecord,
+  Point,
+} from '../types';
 import { AssetImporter } from '../components/AssetImporter';
 import { AssetNode } from '../nodes/AssetNode';
 import { PromptNode } from '../nodes/PromptNode';
@@ -48,8 +54,8 @@ interface CanvasWorkspaceProps {
   onRedo: () => void;
   canUndo: boolean;
   canRedo: boolean;
-  onAddPrompt: () => void;
-  onAddGeneration: () => void;
+  onAddPrompt: (position: Point) => void;
+  onAddGeneration: (position: Point) => void;
   onImportAsset: (projectId: string, file: File) => Promise<AssetRecord>;
   onRunGeneration: (nodeId: string) => void;
   runStatusByNode: Record<string, string>;
@@ -75,12 +81,24 @@ function Editor({
   const [edges, setEdges] = useEdgesState<CanvasEdge>(canvas.edges);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const dragBase = useRef<CanvasRecord | null>(null);
-  const { screenToFlowPosition, setCenter } = useReactFlow<CanvasNode, CanvasEdge>();
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const previousNodeCount = useRef(canvas.nodes.length);
+  const { fitView, screenToFlowPosition, setCenter } = useReactFlow<CanvasNode, CanvasEdge>();
 
   useEffect(() => {
     setNodes(canvas.nodes);
     setEdges(canvas.edges);
   }, [canvas.id, canvas.revision, canvas.nodes, canvas.edges]);
+
+  useEffect(() => {
+    const grew = canvas.nodes.length > previousNodeCount.current;
+    previousNodeCount.current = canvas.nodes.length;
+    if (!grew) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      void fitView({ padding: 0.18, duration: 220 });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [canvas.nodes.length, fitView]);
 
   useEffect(() => {
     if (!focusNodeId) return;
@@ -160,13 +178,32 @@ function Editor({
     publish(nodes, next, true);
   }
 
+  function visibleCenter(): Point {
+    const bounds = workspaceRef.current?.getBoundingClientRect();
+    return screenToFlowPosition({
+      x: (bounds?.left ?? 0) + (bounds?.width ?? window.innerWidth) / 2,
+      y: (bounds?.top ?? 0) + (bounds?.height ?? window.innerHeight) / 2,
+    });
+  }
+
+  function nextNodePosition(side: 'left' | 'right'): Point {
+    if (nodes.length === 0) return visibleCenter();
+    const anchor = side === 'left'
+      ? Math.min(...nodes.map((node) => node.position.x))
+      : Math.max(...nodes.map((node) => node.position.x));
+    return {
+      x: anchor + (side === 'left' ? -300 : 300),
+      y: nodes.reduce((sum, node) => sum + node.position.y, 0) / nodes.length,
+    };
+  }
+
   return (
-    <div className="flow-workspace">
+    <div className="flow-workspace" ref={workspaceRef}>
       <div className="flow-toolbar">
         <span>{canvas.title}</span>
         <div>
-          <button type="button" onClick={onAddPrompt}>＋ 提示词</button>
-          <button type="button" onClick={onAddGeneration}>＋ 视频生成</button>
+          <button type="button" onClick={() => onAddPrompt(nextNodePosition('left'))}>＋ 提示词</button>
+          <button type="button" onClick={() => onAddGeneration(nextNodePosition('right'))}>＋ 视频生成</button>
           <button type="button" onClick={onUndo} disabled={!canUndo}>撤销</button>
           <button type="button" onClick={onRedo} disabled={!canRedo}>重做</button>
         </div>

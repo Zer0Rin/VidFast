@@ -19,6 +19,7 @@ import type {
   CanvasDocument,
   CanvasRecord,
   PublicJob,
+  Point,
 } from './types';
 
 function documentOf(canvas: CanvasRecord): CanvasDocument {
@@ -142,6 +143,9 @@ export function App() {
     }
   }, [canvasState.present, canvasState.dirty]);
 
+  const hasActiveJobs = (bootstrap?.jobs ?? []).some((job) =>
+    ['queued', 'submitting', 'running', 'downloading'].includes(job.status ?? ''));
+
   useEffect(() => {
     if (!bootstrap?.session_token) return undefined;
     let cancelled = false;
@@ -173,7 +177,7 @@ export function App() {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [bootstrap?.session_token]);
+  }, [bootstrap?.session_token, hasActiveJobs]);
 
   useEffect(() => {
     if (!canvasState.dirty) return undefined;
@@ -418,20 +422,20 @@ export function App() {
     }
   }
 
-  function addPrompt() {
+  function addPrompt(position: Point) {
     if (!canvasState.present) return;
     dispatch({
       type: 'add-node',
       node: {
         id: `prompt-${crypto.randomUUID()}`,
         type: 'prompt',
-        position: { x: 100, y: 120 },
+        position,
         data: { text: '' },
       },
     });
   }
 
-  function addGeneration() {
+  function addGeneration(position: Point) {
     if (!canvasState.present) return;
     const model = bootstrap?.models[0];
     if (!model) return;
@@ -440,7 +444,7 @@ export function App() {
       node: {
         id: `generation-${crypto.randomUUID()}`,
         type: 'video_generation',
-        position: { x: 460, y: 120 },
+        position,
         data: {
           model_id: model.id,
           parameters: Object.fromEntries(
