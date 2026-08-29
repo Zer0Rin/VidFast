@@ -1,0 +1,235 @@
+import type {
+  AssetRecord,
+  CanvasBootstrap,
+  CanvasDocument,
+  CanvasRecord,
+  PendingResult,
+  PreparedRun,
+  Project,
+  PublicJob,
+  ResultReconciliation,
+  RunSnapshot,
+} from './types';
+
+interface ApiErrorPayload {
+  error?: {
+    code?: string;
+    message?: string;
+    latest?: CanvasRecord;
+  };
+}
+
+export class CanvasApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly latest?: CanvasRecord;
+
+  constructor(code: string, message: string, status: number, latest?: CanvasRecord) {
+    super(message);
+    this.name = 'CanvasApiError';
+    this.code = code;
+    this.status = status;
+    if (latest !== undefined) {
+      this.latest = latest;
+    }
+  }
+}
+
+async function parseResponse<T>(response: Response): Promise<T> {
+  if (response.ok) {
+    if (response.status === 204) {
+      return undefined as T;
+    }
+    return await response.json() as T;
+  }
+  let payload: ApiErrorPayload = {};
+  try {
+    payload = await response.json() as ApiErrorPayload;
+  } catch {
+    // Keep the stable fallback below for malformed proxy responses.
+  }
+  throw new CanvasApiError(
+    payload.error?.code ?? 'request_failed',
+    payload.error?.message ?? `请求失败（${response.status}）`,
+    response.status,
+    payload.error?.latest,
+  );
+}
+
+export class CanvasApi {
+  readonly sessionToken: string;
+
+  constructor(sessionToken: string) {
+    this.sessionToken = sessionToken;
+  }
+
+  static async bootstrap(): Promise<CanvasBootstrap> {
+    return parseResponse<CanvasBootstrap>(await fetch('/api/canvas/bootstrap'));
+  }
+
+  private async json<T>(
+    path: string,
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET',
+    body?: unknown,
+  ): Promise<T> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-VidFast-Session': this.sessionToken,
+    };
+    const init: RequestInit = { method, headers };
+    if (body !== undefined) {
+      init.body = JSON.stringify(body);
+    }
+    return parseResponse<T>(await fetch(path, init));
+  }
+
+  async bootstrapPrivate(): Promise<CanvasBootstrap> {
+    return this.json<CanvasBootstrap>('/api/canvas/bootstrap');
+  }
+
+  async createProject(name: string): Promise<Project> {
+    return this.json<Project>('/api/canvas/projects', 'POST', { name });
+  }
+
+  async renameProject(projectId: string, name: string): Promise<Project> {
+    return this.json<Project>(
+      `/api/canvas/projects/${projectId}`, 'PUT', { name });
+  }
+
+  async trashProject(projectId: string): Promise<Project> {
+    return this.json<Project>(`/api/canvas/projects/${projectId}/trash`, 'POST');
+  }
+
+  async restoreProject(projectId: string): Promise<Project> {
+    return this.json<Project>(`/api/canvas/projects/${projectId}/restore`, 'POST');
+  }
+
+  async purgeProject(projectId: string): Promise<void> {
+    return this.json<void>(`/api/canvas/projects/${projectId}`, 'DELETE');
+  }
+
+  async listCanvases(projectId?: string): Promise<CanvasRecord[]> {
+    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    const response = await this.json<{ canvases: CanvasRecord[] }>(
+      `/api/canvas/canvases${query}`);
+    return response.canvases;
+  }
+
+  async createCanvas(projectId: string, title: string): Promise<CanvasRecord> {
+    return this.json<CanvasRecord>('/api/canvas/canvases', 'POST', {
+      project_id: projectId,
+      title,
+    });
+  }
+
+  async getCanvas(canvasId: string): Promise<CanvasRecord> {
+    return this.json<CanvasRecord>(`/api/canvas/canvases/${canvasId}`);
+  }
+
+  async saveCanvas(
+    canvasId: string,
+    baseRevision: number,
+    document: CanvasDocument,
+  ): Promise<CanvasRecord> {
+    return this.json<CanvasRecord>(
+      `/api/canvas/canvases/${canvasId}`,
+      'PUT',
+      { base_revision: baseRevision, document },
+    );
+  }
+
+  async duplicateCanvas(canvasId: string, title?: string): Promise<CanvasRecord> {
+    return this.json<CanvasRecord>(
+      `/api/canvas/canvases/${canvasId}/duplicate`,
+      'POST',
+      title === undefined ? {} : { title },
+    );
+  }
+
+  async trashCanvas(canvasId: string): Promise<CanvasRecord> {
+    return this.json<CanvasRecord>(
+      `/api/canvas/canvases/${canvasId}/trash`, 'POST');
+  }
+
+  async restoreCanvas(canvasId: string): Promise<CanvasRecord> {
+    return this.json<CanvasRecord>(
+      `/api/canvas/canvases/${canvasId}/restore`, 'POST');
+  }
+
+  async purgeCanvas(canvasId: string): Promise<void> {
+    return this.json<void>(`/api/canvas/canvases/${canvasId}`, 'DELETE');
+  }
+
+  async listAssets(projectId?: string): Promise<AssetRecord[]> {
+    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    const response = await this.json<{ assets: AssetRecord[] }>(
+      `/api/canvas/assets${query}`);
+    return response.assets;
+  }
+
+  async uploadAsset(projectId: string, file: File): Promise<AssetRecord> {
+    const form = new FormData();
+    form.append('project_id', projectId);
+    form.append('file', file);
+    const response = await fetch('/api/canvas/assets', {
+      method: 'POST',
+      headers: { 'X-VidFast-Session': this.sessionToken },
+      body: form,
+    });
+    return parseResponse<AssetRecord>(response);
+  }
+
+  assetContentUrl(assetId: string): string {
+    return `/api/canvas/assets/${encodeURIComponent(assetId)}/content`;
+  }
+
+  async trashAsset(assetId: string): Promise<AssetRecord> {
+    return this.json<AssetRecord>(`/api/canvas/assets/${assetId}/trash`, 'POST');
+  }
+
+  async restoreAsset(assetId: string): Promise<AssetRecord> {
+    return this.json<AssetRecord>(`/api/canvas/assets/${assetId}/restore`, 'POST');
+  }
+
+  async purgeAsset(assetId: string): Promise<void> {
+    return this.json<void>(`/api/canvas/assets/${assetId}`, 'DELETE');
+  }
+
+  async prepareRun(canvasId: string, nodeId: string): Promise<PreparedRun> {
+    return this.json<PreparedRun>('/api/canvas/runs/prepare', 'POST', {
+      canvas_id: canvasId,
+      node_id: nodeId,
+    });
+  }
+
+  async submitRun(token: string, snapshot: RunSnapshot): Promise<{
+    job_id: string;
+    run_id: string;
+    status: 'queued';
+  }> {
+    return this.json('/api/canvas/runs/submit', 'POST', { token, snapshot });
+  }
+
+  async pendingResults(canvasId: string): Promise<PendingResult[]> {
+    const response = await this.json<{ results: PendingResult[] }>(
+      `/api/canvas/canvases/${canvasId}/pending-results`);
+    return response.results;
+  }
+
+  async addResult(
+    canvasId: string,
+    baseRevision: number,
+    runId: string,
+  ): Promise<ResultReconciliation> {
+    return this.json<ResultReconciliation>(
+      `/api/canvas/canvases/${canvasId}/results`,
+      'POST',
+      { base_revision: baseRevision, run_id: runId },
+    );
+  }
+
+  async listJobs(): Promise<PublicJob[]> {
+    const response = await this.json<{ jobs: PublicJob[] }>('/api/jobs');
+    return response.jobs;
+  }
+}

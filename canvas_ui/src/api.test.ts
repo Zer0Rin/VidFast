@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { CanvasApi, CanvasApiError } from './api';
+
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+
+describe('CanvasApi', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sends session-bound JSON when creating a project', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      id: 'p1', name: 'P', created_at: 1, updated_at: 1, deleted_at: null,
+    }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await new CanvasApi('session-1').createProject('P');
+
+    expect(result.id).toBe('p1');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/canvas/projects');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({
+      'Content-Type': 'application/json',
+      'X-VidFast-Session': 'session-1',
+    });
+    expect(init.body).toBe('{"name":"P"}');
+  });
+
+  it('preserves the latest safe canvas on a revision conflict', async () => {
+    const latest = {
+      schema_version: 1 as const,
+      id: 'c1', project_id: 'default', title: 'remote', revision: 2,
+      nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 },
+      created_at: 1, updated_at: 2, deleted_at: null,
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({
+      error: {
+        code: 'canvas_conflict', message: '画布已更新', latest,
+      },
+    }, 409)));
+
+    const api = new CanvasApi('session-1');
+    const request = api.saveCanvas('c1', 1, {
+      title: 'local', nodes: [], edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    });
+
+    await expect(request).rejects.toMatchObject({
+      code: 'canvas_conflict', status: 409, latest,
+    } satisfies Partial<CanvasApiError>);
+  });
+});

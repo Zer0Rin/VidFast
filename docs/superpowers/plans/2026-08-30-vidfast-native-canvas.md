@@ -525,7 +525,7 @@ git commit -m "feat: expose secure canvas api"
 - Consumes: `/api/bootstrap`, Canvas routes from Task 5, and existing `/api/jobs`.
 - Produces: `CanvasApi` methods with typed return values, top-level Quick Generate/Canvas tabs, and a production Vite build at `webui/canvas/`.
 
-- [ ] **Step 1: Create the pinned package manifest and install lockfile**
+- [x] **Step 1: Create the pinned package manifest and install lockfile**
 
 Use exact versions, with no caret or tilde:
 
@@ -565,23 +565,23 @@ Run: `cd canvas_ui && npm install --ignore-scripts`
 
 Expected: `package-lock.json` is created and `npm audit --omit=dev` reports no production dependency vulnerability. Record any dev-only advisory in the implementation handoff; do not silently change package versions outside the pinned list.
 
-- [ ] **Step 2: Configure Vite and Vitest**
+- [x] **Step 2: Configure Vite and Vitest**
 
 `vite.config.ts` must use `react()`, `base: "/canvas/"`, `build.outDir: "../webui/canvas"`, `emptyOutDir: true`, `sourcemap: false`, and Vitest `environment: "jsdom"`, `setupFiles: ["./src/test/setup.ts"]`. Import `@testing-library/jest-dom/vitest` in setup. Configure strict TypeScript with `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and DOM libraries.
 
-- [ ] **Step 3: Write a failing API-client test**
+- [x] **Step 3: Write a failing API-client test**
 
 Mock `fetch`, construct `new CanvasApi("session-1")`, call `createProject("P")`, and assert the request is `POST /api/canvas/projects` with `Content-Type: application/json`, `X-VidFast-Session: session-1`, and body `{"name":"P"}`. Add a 409 test asserting `CanvasApiError.code === "canvas_conflict"` and `latest` is preserved.
 
-- [ ] **Step 4: Implement `types.ts` and `api.ts`**
+- [x] **Step 4: Implement `types.ts` and `api.ts`**
 
 Define discriminated node unions for the four node types, `CanvasDocument`, `CanvasEdge`, `Project`, `AssetRecord`, `PublicJob`, `PreparedRun`, and `PendingResult`. `CanvasApi` centralizes JSON parsing and state-changing headers; no component may call `fetch` directly. Multipart asset upload sends the session header and `FormData` with fields `project_id` and `file`.
 
-- [ ] **Step 5: Add the shell and workspace links**
+- [x] **Step 5: Add the shell and workspace links**
 
 `App.tsx` initially renders a header with links `快速生成` → `/` and active `画布` → `/canvas/`, a loading state, project sidebar placeholder, canvas region, inspector region, and task drawer button. Modify existing `webui/index.html` header to show the same two links while leaving current IDs and JavaScript behavior intact.
 
-- [ ] **Step 6: Run unit, type, and build checks; commit**
+- [x] **Step 6: Run unit, type, and build checks; commit**
 
 Run:
 

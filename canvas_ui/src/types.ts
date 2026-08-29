@@ -1,0 +1,205 @@
+export type NodeType = 'asset' | 'prompt' | 'video_generation' | 'result';
+export type AssetKind = 'image' | 'video' | 'audio';
+export type ParameterValue = string | number | boolean;
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface CanvasViewport extends Point {
+  zoom: number;
+}
+
+interface CanvasNodeBase<TType extends NodeType, TData> {
+  id: string;
+  type: TType;
+  position: Point;
+  data: TData;
+}
+
+export interface AssetNodeData {
+  asset_id: string;
+  display_name?: string;
+}
+
+export interface PromptNodeData {
+  text: string;
+}
+
+export interface VideoGenerationNodeData {
+  model_id: string;
+  parameters: Record<string, ParameterValue>;
+  save_name?: string;
+  run_id?: string;
+  task_id?: string;
+  status?: string;
+}
+
+export interface ResultNodeData {
+  run_id: string;
+  task_id: string;
+  media_url: string;
+  completed_at: number;
+}
+
+export type AssetNode = CanvasNodeBase<'asset', AssetNodeData>;
+export type PromptNode = CanvasNodeBase<'prompt', PromptNodeData>;
+export type VideoGenerationNode = CanvasNodeBase<
+  'video_generation', VideoGenerationNodeData
+>;
+export type ResultNode = CanvasNodeBase<'result', ResultNodeData>;
+export type CanvasNode = AssetNode | PromptNode | VideoGenerationNode | ResultNode;
+
+export interface CanvasEdge {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle?: string;
+  targetHandle?: string;
+}
+
+export interface CanvasDocument {
+  title: string;
+  nodes: CanvasNode[];
+  edges: CanvasEdge[];
+  viewport: CanvasViewport;
+}
+
+export interface CanvasRecord extends CanvasDocument {
+  schema_version: 1;
+  id: string;
+  project_id: string;
+  revision: number;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+}
+
+export interface AssetRecord {
+  id: string;
+  project_id: string;
+  kind: AssetKind;
+  display_name: string;
+  stored_name: string;
+  sha256: string;
+  size: number;
+  mime_type: string;
+  created_at: number;
+  deleted_at: number | null;
+}
+
+export interface ModelParameter {
+  name: string;
+  label: string;
+  type: 'text' | 'textarea' | 'integer' | 'select' | 'boolean';
+  default: ParameterValue;
+  min?: number;
+  max?: number;
+  options?: string[];
+}
+
+export interface ModelDefinition {
+  id: string;
+  label: string;
+  adapter: string;
+  parameters: ModelParameter[];
+  assets: Record<AssetKind, {
+    extensions: string[];
+    max_count: number;
+  }>;
+  warnings: {
+    billing_note?: string;
+    image_cost_after?: number;
+    image_cost_each?: number;
+  };
+}
+
+export interface PublicJob {
+  id: string;
+  status?: string | null;
+  model?: string | null;
+  prompt?: string | null;
+  task_id?: string | null;
+  media_url?: string | null;
+  error?: string | null;
+  created_at?: number | null;
+  updated_at?: number | null;
+  source?: 'quick' | 'canvas' | null;
+  canvas_id?: string | null;
+  node_id?: string | null;
+  run_id?: string | null;
+}
+
+export interface RunSnapshotAsset {
+  field_id: string;
+  asset_id: string;
+  kind: AssetKind;
+  role: 'reference' | 'first_frame' | 'last_frame';
+  sha256: string;
+  name: string;
+  label: string;
+}
+
+export interface RunSnapshot {
+  schema_version: 1;
+  canvas_id: string;
+  node_id: string;
+  run_id: string;
+  canvas_revision: number;
+  model: string;
+  prompt: string;
+  parameters: Record<string, ParameterValue>;
+  save_name: string;
+  assets: RunSnapshotAsset[];
+}
+
+export interface PreparedRun {
+  token: string;
+  expires_at: number;
+  snapshot: RunSnapshot;
+  request: Record<string, unknown>;
+  asset_ids: Record<string, string>;
+  summary: {
+    model: string;
+    prompt: string;
+    parameters: Record<string, ParameterValue>;
+    assets: Array<{ label: string; name: string; role: string }>;
+    billing_note?: string | null;
+  };
+}
+
+export interface PendingResult {
+  id: string;
+  run_id: string;
+  node_id: string;
+  task_id: string;
+  media_url: string;
+  completed_at: number;
+}
+
+export interface CanvasBootstrap {
+  session_token: string;
+  configured: boolean;
+  base_url: string;
+  models: ModelDefinition[];
+  projects?: Project[];
+  canvases?: CanvasRecord[];
+  assets?: AssetRecord[];
+  jobs?: PublicJob[];
+  warning?: string | null;
+}
+
+export interface ResultReconciliation {
+  created: boolean;
+  result: ResultNode;
+  canvas: CanvasRecord;
+}

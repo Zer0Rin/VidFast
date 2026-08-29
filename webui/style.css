@@ -31,6 +31,16 @@ button:disabled { cursor: wait; opacity: .55; }
 }
 #app-header { display: flex; align-items: center; gap: 11px; min-height: 42px; }
 .workspace-title { font-size: 14px; font-weight: 650; letter-spacing: .02em; }
+.workspace-tabs { align-self: stretch; display: flex; align-items: stretch; gap: 2px; margin-left: 10px; }
+.workspace-tabs a {
+  position: relative; display: flex; align-items: center; padding: 0 11px;
+  color: var(--muted); font-size: 11px; text-decoration: none;
+}
+.workspace-tabs a[aria-current="page"] { color: var(--ink); font-weight: 650; }
+.workspace-tabs a[aria-current="page"]::after {
+  content: ""; position: absolute; right: 10px; bottom: -1px; left: 10px;
+  height: 3px; background: var(--accent-strong);
+}
 .icon-button {
   width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--line);
   border-radius: 10px; background: var(--surface); color: #5b6675; line-height: 1;
