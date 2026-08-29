@@ -51,6 +51,94 @@ class CanvasStoreTests(unittest.TestCase):
             0o600,
         )
 
+    def test_schema_one_data_migrates_to_classic_without_losing_graph(self):
+        legacy_root = self.root / "legacy"
+        (legacy_root / "canvases").mkdir(parents=True)
+        projects = {
+            "schema_version": 1,
+            "projects": [{
+                "id": "default", "name": "默认项目",
+                "created_at": 900, "updated_at": 900, "deleted_at": None,
+            }],
+        }
+        legacy_canvas = {
+            "schema_version": 1,
+            "id": "legacy-canvas",
+            "project_id": "default",
+            "title": "旧画布",
+            "revision": 3,
+            "nodes": [{
+                "id": "prompt-1", "type": "prompt",
+                "position": {"x": 12, "y": 34},
+                "data": {"text": "保留这段提示词"},
+            }],
+            "edges": [],
+            "viewport": {"x": 1, "y": 2, "zoom": 1.5},
+            "created_at": 900,
+            "updated_at": 950,
+            "deleted_at": None,
+        }
+        (legacy_root / "projects.json").write_text(
+            json.dumps(projects, ensure_ascii=False), encoding="utf-8")
+        canvas_path = legacy_root / "canvases" / "legacy-canvas.json"
+        canvas_path.write_text(
+            json.dumps(legacy_canvas, ensure_ascii=False), encoding="utf-8")
+
+        reopened = CanvasStore(
+            legacy_root, clock=lambda: 1001, id_factory=lambda: "unused")
+        canvas = reopened.get_canvas("legacy-canvas")
+
+        self.assertEqual(canvas["schema_version"], 2)
+        self.assertEqual(canvas["kind"], "classic")
+        self.assertEqual(canvas["codex_binding"], {
+            "status": "unbound",
+            "prompt_version": 1,
+            "last_handoff_at": None,
+        })
+        self.assertIsNone(canvas["composer"])
+        self.assertEqual(canvas["nodes"], legacy_canvas["nodes"])
+        self.assertEqual(
+            json.loads((legacy_root / "projects.json").read_text(
+                encoding="utf-8"))["schema_version"],
+            2,
+        )
+        self.assertEqual(
+            json.loads(canvas_path.read_text(
+                encoding="utf-8"))["schema_version"],
+            2,
+        )
+
+    def test_create_canvas_requires_classic_or_smart_kind(self):
+        classic = self.store.create_canvas("default", "普通", "classic")
+        smart = self.store.create_canvas("default", "智能", "smart")
+
+        self.assertEqual(classic["kind"], "classic")
+        self.assertEqual(smart["kind"], "smart")
+        self.assertEqual(smart["codex_binding"]["status"], "unbound")
+        self.assertIsNone(smart["composer"])
+        with self.assertRaises(CanvasStoreError) as caught:
+            self.store.create_canvas("default", "错误", "other")
+        self.assertEqual(caught.exception.code, "invalid_canvas_kind")
+
+    def test_smart_composer_round_trips_and_classic_rejects_it(self):
+        smart = self.store.create_canvas("default", "智能", "smart")
+        composer = {
+            "mode": "codex_image",
+            "prompt": "雨夜街道",
+            "parameters": {"size": "1536x1024", "count": 2},
+            "selected_asset_ids": ["asset-1"],
+        }
+
+        saved = self.store.save_canvas(
+            smart["id"], 0, dict(EMPTY_DOCUMENT, composer=composer))
+
+        self.assertEqual(saved["composer"], composer)
+        classic = self.store.create_canvas("default", "普通", "classic")
+        with self.assertRaises(CanvasStoreError) as caught:
+            self.store.save_canvas(
+                classic["id"], 0, dict(EMPTY_DOCUMENT, composer=composer))
+        self.assertEqual(caught.exception.code, "invalid_canvas")
+
     def test_asset_kind_round_trips_for_typed_canvas_connections(self):
         canvas = self.store.create_canvas("default", "素材类型")
         saved = self.store.save_canvas(canvas["id"], 0, {
@@ -238,7 +326,7 @@ class CanvasStoreTests(unittest.TestCase):
     def test_unknown_schema_leaves_original_bytes_unchanged(self):
         canvas = self.store.create_canvas("default", "C")
         path = self.root / "canvases" / f"{canvas['id']}.json"
-        raw = b'{"schema_version":2,"private":"keep-exactly"}'
+        raw = b'{"schema_version":99,"private":"keep-exactly"}'
         path.write_bytes(raw)
 
         with self.assertRaises(CanvasStoreError) as caught:

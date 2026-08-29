@@ -15,7 +15,11 @@ from pathlib import Path
 from vidfast_safety import sanitize_text
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+LEGACY_SCHEMA_VERSION = 1
+CANVAS_KINDS = {"classic", "smart"}
+CODEX_BINDING_STATUSES = {"unbound", "prompt_ready", "handed_off"}
+COMPOSER_MODES = {"codex_llm", "codex_image", "vidfast_video", "comfyui"}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 MODEL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 NODE_TYPES = {"asset", "prompt", "video_generation", "result"}
@@ -130,7 +134,7 @@ class CanvasStore:
         return backup
 
     def _load_json(self, path, corrupt_code, corrupt_message,
-                   unsupported_code, kind):
+                   unsupported_code, kind, accepted_versions=None):
         try:
             raw = path.read_text(encoding="utf-8")
             data = json.loads(raw)
@@ -147,7 +151,9 @@ class CanvasStore:
             except OSError:
                 pass
             raise CanvasStoreError(corrupt_code, corrupt_message, 500)
-        if data.get("schema_version") != SCHEMA_VERSION:
+        accepted = ({SCHEMA_VERSION} if accepted_versions is None
+                    else set(accepted_versions))
+        if data.get("schema_version") not in accepted:
             raise CanvasStoreError(
                 unsupported_code,
                 f"不支持的{kind}数据版本：{data.get('schema_version')!r}",
@@ -176,7 +182,9 @@ class CanvasStore:
             "项目索引文件损坏，原文件已备份",
             "unsupported_projects_schema",
             "项目",
+            accepted_versions={LEGACY_SCHEMA_VERSION, SCHEMA_VERSION},
         )
+        needs_migration = data.get("schema_version") == LEGACY_SCHEMA_VERSION
         projects = data.get("projects")
         if not isinstance(projects, list):
             try:
@@ -220,6 +228,11 @@ class CanvasStore:
             raise CanvasStoreError(
                 "projects_corrupt", "项目索引文件损坏，原文件已备份", 500
             ) from error
+        if needs_migration:
+            self._atomic_json(self.projects_path, {
+                "schema_version": SCHEMA_VERSION,
+                "projects": validated,
+            })
         return validated
 
     def _persist_projects(self):
@@ -324,9 +337,24 @@ class CanvasStore:
             "画布文件损坏，原文件已备份",
             "unsupported_canvas_schema",
             "画布",
+            accepted_versions={LEGACY_SCHEMA_VERSION, SCHEMA_VERSION},
         )
+        needs_migration = data.get("schema_version") == LEGACY_SCHEMA_VERSION
+        if needs_migration:
+            data = copy.deepcopy(data)
+            data["schema_version"] = SCHEMA_VERSION
+            data["kind"] = "classic"
+            data["codex_binding"] = {
+                "status": "unbound",
+                "prompt_version": 1,
+                "last_handoff_at": None,
+            }
+            data["composer"] = None
         try:
-            return self._validate_stored_canvas(data)
+            validated = self._validate_stored_canvas(data)
+            if needs_migration:
+                self._atomic_json(path, validated)
+            return validated
         except CanvasStoreError as error:
             if error.code == "unsupported_canvas_schema":
                 raise
@@ -359,12 +387,19 @@ class CanvasStore:
         if deleted_at is not None and (
                 type(deleted_at) is not int or deleted_at < 0):
             raise CanvasStoreError("invalid_canvas", "画布删除时间无效")
-        document = self._validate_document(data)
+        kind = data.get("kind")
+        if kind not in CANVAS_KINDS:
+            raise CanvasStoreError("invalid_canvas", "画布类型无效")
+        codex_binding = self._validate_codex_binding(data.get("codex_binding"))
+        document = self._validate_document(data, kind=kind)
         return {
             "schema_version": SCHEMA_VERSION,
             "id": data["id"],
             "project_id": data["project_id"],
             "title": title,
+            "kind": kind,
+            "codex_binding": codex_binding,
+            "composer": document["composer"],
             "revision": revision,
             "nodes": document["nodes"],
             "edges": document["edges"],
@@ -374,7 +409,7 @@ class CanvasStore:
             "deleted_at": deleted_at,
         }
 
-    def _validate_document(self, document):
+    def _validate_document(self, document, kind=None):
         if not isinstance(document, dict):
             raise CanvasStoreError("invalid_canvas", "画布文档必须是对象")
         title = self._validate_name(document.get("title"), "画布标题", 80)
@@ -393,6 +428,10 @@ class CanvasStore:
         }
         if safe_viewport["zoom"] <= 0 or safe_viewport["zoom"] > 8:
             raise CanvasStoreError("invalid_canvas", "视口缩放比例无效")
+        composer = self._validate_composer(document.get("composer"))
+        if kind == "classic" and composer is not None:
+            raise CanvasStoreError(
+                "invalid_canvas", "普通画布不能保存智能生成面板")
 
         safe_nodes = []
         node_ids = set()
@@ -444,9 +483,78 @@ class CanvasStore:
             safe_edges.append(safe_edge)
         return {
             "title": title,
+            "composer": composer,
             "nodes": safe_nodes,
             "edges": safe_edges,
             "viewport": safe_viewport,
+        }
+
+    def _validate_codex_binding(self, value):
+        if not isinstance(value, dict):
+            raise CanvasStoreError("invalid_canvas", "Codex 绑定状态必须是对象")
+        fields = {"status", "prompt_version", "last_handoff_at"}
+        if set(value) != fields:
+            raise CanvasStoreError("invalid_canvas", "Codex 绑定状态字段无效")
+        status = value.get("status")
+        if status not in CODEX_BINDING_STATUSES:
+            raise CanvasStoreError("invalid_canvas", "Codex 绑定状态无效")
+        prompt_version = value.get("prompt_version")
+        if type(prompt_version) is not int or prompt_version < 1:
+            raise CanvasStoreError("invalid_canvas", "Codex 绑定提示版本无效")
+        last_handoff_at = value.get("last_handoff_at")
+        if last_handoff_at is not None and (
+                type(last_handoff_at) is not int or last_handoff_at < 0):
+            raise CanvasStoreError("invalid_canvas", "Codex 最近交接时间无效")
+        return {
+            "status": status,
+            "prompt_version": prompt_version,
+            "last_handoff_at": last_handoff_at,
+        }
+
+    def _validate_composer(self, value):
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise CanvasStoreError("invalid_canvas", "智能生成面板必须是对象")
+        fields = {"mode", "prompt", "parameters", "selected_asset_ids"}
+        if set(value) != fields:
+            raise CanvasStoreError("invalid_canvas", "智能生成面板字段无效")
+        mode = value.get("mode")
+        if mode not in COMPOSER_MODES:
+            raise CanvasStoreError("invalid_canvas", "智能生成模式无效")
+        prompt = value.get("prompt")
+        if not isinstance(prompt, str):
+            raise CanvasStoreError("invalid_canvas", "智能生成提示词必须是文本")
+        parameters = value.get("parameters")
+        if not isinstance(parameters, dict) or len(parameters) > 100:
+            raise CanvasStoreError("invalid_canvas", "智能生成参数必须是对象")
+        safe_parameters = {}
+        for key, item in parameters.items():
+            if (not isinstance(key, str) or ID_RE.fullmatch(key) is None or
+                    any(part in key.casefold()
+                        for part in _SENSITIVE_PARAMETER_PARTS)):
+                raise CanvasStoreError("invalid_canvas", "智能生成参数名无效")
+            if isinstance(item, str):
+                safe_parameters[key] = sanitize_text(item, 4096)
+            elif type(item) in {int, bool}:
+                safe_parameters[key] = item
+            elif isinstance(item, float) and math.isfinite(item):
+                safe_parameters[key] = item
+            else:
+                raise CanvasStoreError("invalid_canvas", "智能生成参数值无效")
+        asset_ids = value.get("selected_asset_ids")
+        if not isinstance(asset_ids, list) or len(asset_ids) > 100:
+            raise CanvasStoreError("invalid_canvas", "智能生成素材列表无效")
+        safe_asset_ids = [
+            self._validate_id(item, "素材 ID") for item in asset_ids
+        ]
+        if len(set(safe_asset_ids)) != len(safe_asset_ids):
+            raise CanvasStoreError("invalid_canvas", "智能生成素材不能重复")
+        return {
+            "mode": mode,
+            "prompt": sanitize_text(prompt, 32768),
+            "parameters": safe_parameters,
+            "selected_asset_ids": safe_asset_ids,
         }
 
     def _validate_node_data(self, node_type, data):
@@ -550,10 +658,13 @@ class CanvasStore:
             result.sort(key=lambda item: (item["updated_at"], item["id"]), reverse=True)
             return self._public(result)
 
-    def create_canvas(self, project_id, title):
+    def create_canvas(self, project_id, title, kind="classic"):
         with self._lock:
             self._project(project_id, deleted=False)
             title = self._validate_name(title, "画布标题", 80)
+            if kind not in CANVAS_KINDS:
+                raise CanvasStoreError(
+                    "invalid_canvas_kind", "画布类型必须是 classic 或 smart")
             existing = {
                 item["id"] for item in self.list_canvases()
             } | {
@@ -566,6 +677,13 @@ class CanvasStore:
                 "id": canvas_id,
                 "project_id": project_id,
                 "title": title,
+                "kind": kind,
+                "codex_binding": {
+                    "status": "unbound",
+                    "prompt_version": 1,
+                    "last_handoff_at": None,
+                },
+                "composer": None,
                 "revision": 0,
                 "nodes": [],
                 "edges": [],
@@ -591,7 +709,7 @@ class CanvasStore:
                     "canvas_conflict", "画布已在其他窗口更新", 409,
                     latest=canvas,
                 )
-            validated = self._validate_document(document)
+            validated = self._validate_document(document, kind=canvas["kind"])
             canvas.update(validated)
             canvas["revision"] += 1
             canvas["updated_at"] = int(self.clock())
@@ -632,6 +750,13 @@ class CanvasStore:
                 "id": copy_id,
                 "project_id": original["project_id"],
                 "title": copy_title,
+                "kind": original["kind"],
+                "codex_binding": {
+                    "status": "unbound",
+                    "prompt_version": original["codex_binding"]["prompt_version"],
+                    "last_handoff_at": None,
+                },
+                "composer": copy.deepcopy(original["composer"]),
                 "revision": 0,
                 "nodes": nodes,
                 "edges": edges,
@@ -681,5 +806,6 @@ class CanvasStore:
 
 __all__ = [
     "CanvasStore", "CanvasStoreError", "SCHEMA_VERSION", "ID_RE",
-    "NODE_TYPES", "NODE_DATA_FIELDS", "MODEL_ID_RE",
+    "NODE_TYPES", "NODE_DATA_FIELDS", "MODEL_ID_RE", "CANVAS_KINDS",
+    "COMPOSER_MODES",
 ]
