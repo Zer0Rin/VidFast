@@ -60,6 +60,17 @@ export interface CanvasEdge {
   targetHandle?: string;
 }
 
+export type CanvasPatchOperation =
+  | { op: 'add_nodes'; nodes: CanvasNode[] }
+  | { op: 'update_nodes'; updates: Array<{
+      id: string; data: Record<string, unknown>;
+    }> }
+  | { op: 'move_nodes'; positions: Record<string, Point> }
+  | { op: 'connect_nodes'; edges: CanvasEdge[] }
+  | { op: 'delete_nodes'; ids: string[] }
+  | { op: 'set_project'; project_id: string }
+  | { op: 'set_codex_binding'; binding: CodexBinding };
+
 export interface CanvasDocument {
   title: string;
   composer?: SmartComposerState | null;

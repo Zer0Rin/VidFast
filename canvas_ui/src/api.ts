@@ -3,6 +3,7 @@ import type {
   CanvasBootstrap,
   CanvasDocument,
   CanvasKind,
+  CanvasPatchOperation,
   CanvasRecord,
   PendingResult,
   PreparedRun,
@@ -178,6 +179,20 @@ export class CanvasApi {
       'PUT',
       { base_revision: baseRevision, document },
     );
+  }
+
+  async patchCanvas(
+    canvasId: string,
+    baseRevision: number,
+    operations: CanvasPatchOperation[],
+    idempotencyKey: string,
+  ): Promise<CanvasRecord> {
+    return this.json<CanvasRecord>(
+      `/api/canvas/canvases/${canvasId}/patch`, 'POST', {
+        base_revision: baseRevision,
+        operations,
+        idempotency_key: idempotencyKey,
+      });
   }
 
   async duplicateCanvas(canvasId: string, title?: string): Promise<CanvasRecord> {

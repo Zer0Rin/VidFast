@@ -140,4 +140,21 @@ describe('CanvasApi', () => {
       ['/api/canvas/canvases/c1/move', { base_revision: 5, project_id: 'p2' }],
     ]);
   });
+
+  it('sends structured graph patches with an idempotency key', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new CanvasApi('session-1').patchCanvas('c1', 7, [
+      { op: 'move_nodes', positions: { n1: { x: 4, y: 5 } } },
+    ], 'patch-1');
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/canvas/canvases/c1/patch');
+    expect(JSON.parse(String(init.body))).toEqual({
+      base_revision: 7,
+      operations: [{ op: 'move_nodes', positions: { n1: { x: 4, y: 5 } } }],
+      idempotency_key: 'patch-1',
+    });
+  });
 });

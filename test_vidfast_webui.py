@@ -905,6 +905,7 @@ class CanvasHTTPTests(unittest.TestCase):
             ("POST", "/api/canvas/canvases/c1/duplicate"),
             ("POST", "/api/canvas/canvases/c1/rename"),
             ("POST", "/api/canvas/canvases/c1/move"),
+            ("POST", "/api/canvas/canvases/c1/patch"),
             ("POST", "/api/canvas/canvases/c1/trash"),
             ("POST", "/api/canvas/canvases/c1/restore"),
             ("DELETE", "/api/canvas/canvases/c1"),
@@ -1047,6 +1048,38 @@ class CanvasHTTPTests(unittest.TestCase):
         status, _, _ = self.json_request(
             "DELETE", f"/api/canvas/projects/{project_id}")
         self.assertEqual(status, 204)
+
+    def test_structured_patch_route_is_revision_safe_and_idempotent(self):
+        status, _, canvas = self.json_request(
+            "POST", "/api/canvas/canvases",
+            {"project_id": "default", "title": "Patch"})
+        self.assertEqual(status, 201)
+        path = f"/api/canvas/canvases/{canvas['id']}/patch"
+        payload = {
+            "base_revision": 0,
+            "idempotency_key": "browser-request-1",
+            "operations": [{"op": "add_nodes", "nodes": [{
+                "id": "prompt-1", "type": "prompt",
+                "position": {"x": 0, "y": 0},
+                "data": {"text": "结构化补丁"},
+            }]}],
+        }
+
+        status, _, first = self.json_request("POST", path, payload)
+        status_replay, _, replay = self.json_request("POST", path, payload)
+
+        self.assertEqual((status, status_replay), (200, 200))
+        self.assertEqual(first, replay)
+        self.assertEqual(first["revision"], 1)
+        status, _, conflict = self.json_request("POST", path, {
+            "base_revision": 0,
+            "idempotency_key": "browser-request-2",
+            "operations": [{"op": "move_nodes", "positions": {
+                "prompt-1": {"x": 10, "y": 10},
+            }}],
+        })
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["error"]["code"], "canvas_conflict")
 
     def test_run_prepare_submit_pending_and_idempotent_result(self):
         status, _, canvas = self.json_request(

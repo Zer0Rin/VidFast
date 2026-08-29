@@ -700,6 +700,10 @@ class CanvasStore:
             return self._public(self._load_canvas(canvas_id, deleted=deleted))
 
     def save_canvas(self, canvas_id, base_revision, document):
+        return self.save_canvas_patch(canvas_id, base_revision, document)
+
+    def save_canvas_patch(self, canvas_id, base_revision, document,
+                          project_id=None, codex_binding=None):
         with self._lock:
             canvas = self._load_canvas(canvas_id)
             if type(base_revision) is not int or base_revision < 0:
@@ -710,10 +714,25 @@ class CanvasStore:
                     latest=canvas,
                 )
             validated = self._validate_document(document, kind=canvas["kind"])
+            destination = None
+            source = None
+            if project_id is not None:
+                destination = self._project(project_id, deleted=False)
+                if project_id != canvas["project_id"]:
+                    source = self._project(canvas["project_id"], deleted=False)
+                    canvas["project_id"] = project_id
+            if codex_binding is not None:
+                canvas["codex_binding"] = self._validate_codex_binding(
+                    codex_binding)
             canvas.update(validated)
             canvas["revision"] += 1
-            canvas["updated_at"] = int(self.clock())
+            now = int(self.clock())
+            canvas["updated_at"] = now
             self._atomic_json(self._canvas_path(canvas_id), canvas)
+            if source is not None and destination is not None:
+                source["updated_at"] = now
+                destination["updated_at"] = now
+                self._persist_projects()
             return self._public(canvas)
 
     def rename_canvas(self, canvas_id, base_revision, title):

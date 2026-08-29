@@ -56,6 +56,7 @@ from vidfast_canvas_assets import (
     CanvasAssetStore,
 )
 from vidfast_canvas_service import CanvasRunService, CanvasServiceError
+from vidfast_canvas_graph import CanvasGraphService
 
 
 KIND_NAMES = {"image": "图片", "video": "视频", "audio": "音频"}
@@ -340,7 +341,7 @@ class WebUIApp:
                  base_url=None, settings_store=None, registry=DEFAULT_REGISTRY,
                  capability_store=None, probe_factory=None,
                  canvas_store=None, canvas_asset_store=None,
-                 canvas_service=None):
+                 canvas_service=None, canvas_graph_service=None):
         root = Path(__file__).resolve().parent
         self.web_root = Path(web_root or root / "webui").resolve()
         self.output_root = Path(output_root or root / "output" / "vidfast_webui").resolve()
@@ -377,6 +378,9 @@ class WebUIApp:
             self.canvas_service = canvas_service or CanvasRunService(
                 self.canvas_store, self.canvas_asset_store,
                 registry=self.registry)
+            self.canvas_graph_service = (
+                canvas_graph_service or CanvasGraphService(
+                    self.canvas_store, self.canvas_asset_store))
         except Exception:
             self.release_instance_lock()
             raise
@@ -1786,6 +1790,19 @@ def _handler_for(app):
                         match.group(1), payload["base_revision"],
                         payload["project_id"])
                 self._send_json(200, app.canvas_call(method, *arguments))
+                return True
+            match = re.fullmatch(
+                r"/api/canvas/canvases/([^/]+)/patch", path)
+            if match:
+                payload = self._json_object(maximum=4 * 1024 * 1024)
+                if set(payload) != {
+                        "base_revision", "operations", "idempotency_key"}:
+                    raise WebUIError(
+                        "validation_error", "画布补丁请求字段无效")
+                self._send_json(200, app.canvas_call(
+                    app.canvas_graph_service.apply,
+                    match.group(1), payload["base_revision"],
+                    payload["operations"], payload["idempotency_key"]))
                 return True
             match = re.fullmatch(
                 r"/api/canvas/assets/([^/]+)/(trash|restore)", path)
