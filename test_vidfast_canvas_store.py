@@ -117,7 +117,7 @@ class CanvasStoreTests(unittest.TestCase):
                  "data": {"asset_id": "a1"}},
                 {"id": "gen-1", "type": "video_generation",
                  "position": {"x": 100, "y": 0},
-                 "data": {"model": "seedance-2.0", "run_id": "r1",
+                 "data": {"model_id": "seedance-2.0", "run_id": "r1",
                           "task_id": "t1", "status": "succeeded"}},
                 {"id": "result-1", "type": "result",
                  "position": {"x": 200, "y": 0},
@@ -171,6 +171,27 @@ class CanvasStoreTests(unittest.TestCase):
             self.store.get_canvas("../../secret")
         with self.assertRaises(CanvasStoreError):
             self.store.trash_project("default")
+
+    def test_node_data_is_closed_and_cannot_persist_credentials_or_paths(self):
+        canvas = self.store.create_canvas("default", "C")
+        unsafe_nodes = (
+            {"id": "p1", "type": "prompt", "position": {"x": 0, "y": 0},
+             "data": {"text": "hello", "api_key": "secret"}},
+            {"id": "g1", "type": "video_generation",
+             "position": {"x": 0, "y": 0},
+             "data": {"model_id": "seedance-2.0",
+                      "parameters": {"authorization": "Bearer secret"}}},
+            {"id": "a1", "type": "asset", "position": {"x": 0, "y": 0},
+             "data": {"asset_id": "managed", "path": "/Users/alice/private.png"}},
+        )
+        for node in unsafe_nodes:
+            with self.subTest(node_type=node["type"]):
+                with self.assertRaises(CanvasStoreError) as caught:
+                    self.store.save_canvas(canvas["id"], 0, {
+                        "title": "C", "nodes": [node], "edges": [],
+                        "viewport": {"x": 0, "y": 0, "zoom": 1},
+                    })
+                self.assertEqual(caught.exception.code, "invalid_canvas")
 
     def test_corrupt_canvas_is_backed_up_and_not_replaced(self):
         canvas = self.store.create_canvas("default", "C")

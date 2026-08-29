@@ -12,10 +12,25 @@ import time
 import uuid
 from pathlib import Path
 
+from vidfast_safety import sanitize_text
+
 
 SCHEMA_VERSION = 1
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+MODEL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 NODE_TYPES = {"asset", "prompt", "video_generation", "result"}
+NODE_DATA_FIELDS = {
+    "asset": {"asset_id", "display_name"},
+    "prompt": {"text"},
+    "video_generation": {
+        "model_id", "parameters", "save_name", "run_id", "task_id", "status",
+    },
+    "result": {"run_id", "task_id", "media_url", "completed_at"},
+}
+_SENSITIVE_PARAMETER_PARTS = {
+    "api_key", "apikey", "authorization", "credential", "password",
+    "secret", "signed_url", "token", "path", "private_key",
+}
 
 
 class CanvasStoreError(ValueError):
@@ -397,12 +412,7 @@ class CanvasStore:
             data = node.get("data")
             if not isinstance(data, dict):
                 raise CanvasStoreError("invalid_canvas", "节点数据必须是对象")
-            try:
-                safe_data = json.loads(json.dumps(
-                    data, ensure_ascii=False, allow_nan=False))
-            except (TypeError, ValueError, UnicodeError) as error:
-                raise CanvasStoreError(
-                    "invalid_canvas", "节点数据不是有效 JSON") from error
+            safe_data = self._validate_node_data(node_type, data)
             safe_nodes.append({
                 "id": node_id,
                 "type": node_type,
@@ -438,6 +448,88 @@ class CanvasStore:
             "edges": safe_edges,
             "viewport": safe_viewport,
         }
+
+    def _validate_node_data(self, node_type, data):
+        unexpected = sorted(set(data) - NODE_DATA_FIELDS[node_type])
+        if unexpected:
+            raise CanvasStoreError(
+                "invalid_canvas", f"{node_type} 节点字段不受支持：{unexpected[0]}")
+        safe = {}
+        if node_type == "asset":
+            if "asset_id" in data:
+                safe["asset_id"] = self._validate_id(data["asset_id"], "素材 ID")
+            if "display_name" in data:
+                if not isinstance(data["display_name"], str):
+                    raise CanvasStoreError("invalid_canvas", "素材显示名必须是文本")
+                safe["display_name"] = sanitize_text(data["display_name"], 255)
+        elif node_type == "prompt":
+            if "text" in data:
+                if not isinstance(data["text"], str):
+                    raise CanvasStoreError("invalid_canvas", "提示词必须是文本")
+                safe["text"] = sanitize_text(data["text"], 8192)
+        elif node_type == "video_generation":
+            if "model_id" in data:
+                model_id = data["model_id"]
+                if (not isinstance(model_id, str) or
+                        MODEL_ID_RE.fullmatch(model_id) is None):
+                    raise CanvasStoreError("invalid_canvas", "模型 ID 无效")
+                safe["model_id"] = model_id
+            if "parameters" in data:
+                parameters = data["parameters"]
+                if not isinstance(parameters, dict):
+                    raise CanvasStoreError("invalid_canvas", "模型参数必须是对象")
+                safe_parameters = {}
+                for key, value in parameters.items():
+                    if (not isinstance(key, str) or ID_RE.fullmatch(key) is None or
+                            any(part in key.casefold()
+                                for part in _SENSITIVE_PARAMETER_PARTS)):
+                        raise CanvasStoreError(
+                            "invalid_canvas", "模型参数名包含不安全字段")
+                    if isinstance(value, str):
+                        safe_parameters[key] = sanitize_text(value, 1024)
+                    elif type(value) in {int, bool}:
+                        safe_parameters[key] = value
+                    elif isinstance(value, float) and math.isfinite(value):
+                        safe_parameters[key] = value
+                    else:
+                        raise CanvasStoreError(
+                            "invalid_canvas", "模型参数值类型不受支持")
+                safe["parameters"] = safe_parameters
+            for key, maximum in (
+                    ("save_name", 255), ("task_id", 256), ("status", 64)):
+                if key in data:
+                    if not isinstance(data[key], str):
+                        raise CanvasStoreError(
+                            "invalid_canvas", f"{key} 必须是文本")
+                    safe[key] = sanitize_text(data[key], maximum)
+            if "run_id" in data:
+                safe["run_id"] = self._validate_id(data["run_id"], "运行 ID")
+        else:
+            for key in ("run_id",):
+                if key in data:
+                    safe[key] = self._validate_id(data[key], "运行 ID")
+            if "task_id" in data:
+                if not isinstance(data["task_id"], str):
+                    raise CanvasStoreError("invalid_canvas", "任务 ID 必须是文本")
+                safe["task_id"] = sanitize_text(data["task_id"], 256)
+            if "media_url" in data:
+                value = data["media_url"]
+                if (not isinstance(value, str) or not value.startswith("/media/") or
+                        "?" in value or "#" in value or
+                        ID_RE.fullmatch(value[len("/media/"):]) is None):
+                    raise CanvasStoreError("invalid_canvas", "结果媒体地址无效")
+                safe["media_url"] = value
+            if "completed_at" in data:
+                value = data["completed_at"]
+                if type(value) is not int or value < 0:
+                    raise CanvasStoreError("invalid_canvas", "结果完成时间无效")
+                safe["completed_at"] = value
+        try:
+            return json.loads(json.dumps(
+                safe, ensure_ascii=False, allow_nan=False))
+        except (TypeError, ValueError, UnicodeError) as error:
+            raise CanvasStoreError(
+                "invalid_canvas", "节点数据不是有效 JSON") from error
 
     def list_canvases(self, project_id=None, deleted=False):
         with self._lock:
@@ -585,5 +677,5 @@ class CanvasStore:
 
 __all__ = [
     "CanvasStore", "CanvasStoreError", "SCHEMA_VERSION", "ID_RE",
-    "NODE_TYPES",
+    "NODE_TYPES", "NODE_DATA_FIELDS", "MODEL_ID_RE",
 ]

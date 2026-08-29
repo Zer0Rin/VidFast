@@ -269,7 +269,7 @@ git commit -m "feat: add managed canvas assets"
 - Consumes: `CanvasStore`, `CanvasAssetStore`, `ModelRegistry`, and existing `validate_job_request(payload, registry)`.
 - Produces: `CanvasRunService.prepare_run(canvas_id, node_id, session_id)`, `CanvasRunService.consume_run(token, snapshot, session_id) -> {request, asset_ids, provenance}`, `CanvasRunService.pending_results(canvas_id, jobs)`, and `CanvasRunService.mark_result_added(canvas_id, base_revision, run_id, jobs, position=None)`.
 
-- [ ] **Step 1: Write failing graph and snapshot tests**
+- [x] **Step 1: Write failing graph and snapshot tests**
 
 Use a saved graph containing one prompt, image, video generation node, and typed edges. Assert:
 
@@ -285,13 +285,13 @@ self.assertNotIn("api_key", json.dumps(prepared).lower())
 
 Add separate failures for prompt-to-image handle, audio on a model combination that requires a visual, duplicate `first_frame` inputs, missing assets, result nodes used as paid inputs, and a second incoming prompt edge.
 
-- [ ] **Step 2: Run and verify the missing module failure**
+- [x] **Step 2: Run and verify the missing module failure**
 
 Run: `python3 -m unittest -v test_vidfast_canvas_service.py`
 
 Expected: `ModuleNotFoundError` for `vidfast_canvas_service`.
 
-- [ ] **Step 3: Implement graph normalization**
+- [x] **Step 3: Implement graph normalization**
 
 Define handle rules as a closed mapping:
 
@@ -322,17 +322,17 @@ def canonical_snapshot(snapshot):
         separators=(",", ":"), allow_nan=False).encode("utf-8")
 ```
 
-- [ ] **Step 4: Implement a single-use confirmation store**
+- [x] **Step 4: Implement a single-use confirmation store**
 
 `ConfirmationStore(session_secret, clock=time.time, ttl=300)` keeps only an in-memory dictionary of token to `{digest, session_digest, expires_at}`. `prepare_run()` returns a 32-byte URL-safe random token and summary, but never writes the token to disk. `consume_run()` atomically removes the token under a lock before comparing `hmac.compare_digest` on both snapshot and session digests, then rebuilds the normalized request and `{field_id: asset_id}` mapping from the validated snapshot. Expired, repeated, wrong-session, or changed-snapshot attempts raise `CanvasServiceError("confirmation_invalid", ..., 409)`.
 
 Add tests for expiry at 301 seconds, replay, session mismatch, changed prompt, changed asset hash, and concurrent double consumption where exactly one thread succeeds.
 
-- [ ] **Step 5: Implement result reconciliation**
+- [x] **Step 5: Implement result reconciliation**
 
 `pending_results()` returns succeeded canvas jobs whose `run_id` does not exist in any result node. `mark_result_added()` finds the matching safe job in its `jobs` argument, then appends exactly one `result` node and one `video_result` edge, using deterministic IDs `result-<run_id>` and `edge-<run_id>` after validating them through a safe normalization helper. A repeated call returns the existing result without incrementing revision. It stores only `run_id`, `task_id`, `/media/<job-id>`, and completion time.
 
-- [ ] **Step 6: Run tests and commit**
+- [x] **Step 6: Run tests and commit**
 
 Run: `python3 -m unittest -v test_vidfast_canvas_service.py test_vidfast_canvas_assets.py test_vidfast_canvas_store.py`
 
