@@ -4,7 +4,7 @@
 
 **Goal:** Add a repository-local Codex Skill and concise user guide that let users adapt their downloaded VidFast source tree to another documented API provider without adding a runtime plugin system or weakening existing safety guarantees.
 
-**Architecture:** The executable guidance lives in `skills/provider-extension/SKILL.md`; a short human-facing workflow lives in `docs/provider-extension.md`; README links to both and states that changing Base URL alone does not adapt a different protocol. A focused static-contract test locks the critical documentation, safety, paid-task recovery, and verification requirements without changing runtime code.
+**Architecture:** The executable guidance lives in `skills/provider-extension/SKILL.md`; a short human-facing workflow lives in `docs/provider-extension.md`; README links to both and states that changing Base URL alone does not adapt a different protocol. The bundled Skill validator checks the Skill package, while focused tests verify repository-local links and the public compatibility boundary without locking the prose to a brittle keyword list.
 
 **Tech Stack:** Markdown, Codex `SKILL.md` frontmatter, Python 3 standard-library `unittest`, existing VidFast offline test suite.
 
@@ -25,82 +25,29 @@
 
 - Create `skills/provider-extension/SKILL.md`: agent-executable provider integration workflow and non-negotiable safety gates.
 - Create `docs/provider-extension.md`: short user-facing preparation and invocation guide.
-- Create `test_provider_extension_docs.py`: static contract for the Skill, guide, and README scope wording.
+- Create `test_provider_extension_docs.py`: contract for repository-local documentation links and README compatibility wording.
 - Modify `README.md`: clarify Base URL compatibility and link the local extension workflow.
 
 ### Task 1: Provider Extension Skill Contract
 
 **Files:**
-- Create: `test_provider_extension_docs.py`
 - Create: `skills/provider-extension/SKILL.md`
 
 **Interfaces:**
 - Consumes: the existing repository layout and the safety behavior documented in `README.md`.
 - Produces: a repository-local Skill at `skills/provider-extension/SKILL.md` with frontmatter name `vidfast-provider-extension`; Task 2 links users to this exact path.
 
-- [ ] **Step 1: Write the failing Skill contract test**
-
-Create `test_provider_extension_docs.py` with this initial content:
-
-```python
-import unittest
-from pathlib import Path
-
-
-ROOT = Path(__file__).resolve().parent
-SKILL_PATH = ROOT / "skills" / "provider-extension" / "SKILL.md"
-GUIDE_PATH = ROOT / "docs" / "provider-extension.md"
-README_PATH = ROOT / "README.md"
-
-
-class ProviderExtensionDocumentationTests(unittest.TestCase):
-    def setUp(self):
-        self.skill = SKILL_PATH.read_text(encoding="utf-8")
-
-    def test_skill_has_discoverable_frontmatter_and_direct_edit_scope(self):
-        self.assertTrue(self.skill.startswith("---\n"))
-        self.assertIn("name: vidfast-provider-extension", self.skill)
-        self.assertIn("description:", self.skill)
-        self.assertIn("直接修改", self.skill)
-        self.assertIn("不建设运行时插件系统", self.skill)
-
-    def test_skill_requires_official_provider_documentation(self):
-        for token in (
-                "官方 API 文档", "认证方式", "素材输入", "任务创建",
-                "任务查询", "任务 ID", "状态", "结果字段", "不得猜测"):
-            with self.subTest(token=token):
-                self.assertIn(token, self.skill)
-
-    def test_skill_preserves_security_and_paid_task_recovery(self):
-        for token in (
-                "API Key", "尽早持久化", "不得重新提交", "原始响应",
-                "签名 URL", "临时文件", "本机回环地址", "明确授权"):
-            with self.subTest(token=token):
-                self.assertIn(token, self.skill)
-
-    def test_skill_requires_offline_protocol_and_regression_tests(self):
-        for token in (
-                "离线测试", "请求字段", "素材角色", "状态归一化",
-                "重启恢复", "完整测试", "py_compile", "node --check"):
-            with self.subTest(token=token):
-                self.assertIn(token, self.skill)
-
-
-if __name__ == "__main__":
-    unittest.main()
-```
-
-- [ ] **Step 2: Run the focused test and verify it fails because the Skill is absent**
+- [ ] **Step 1: Run the bundled validator and verify the missing Skill fails validation**
 
 Run:
 
 ```bash
-python3 -m unittest -v test_provider_extension_docs.py
+python3 /Users/guyue/.codex/skills/.system/skill-creator/scripts/quick_validate.py skills/provider-extension
 ```
 
-Expected: `ERROR` from `setUp()` with `FileNotFoundError` for `skills/provider-extension/SKILL.md`.
+Expected: non-zero exit because `skills/provider-extension` does not exist.
 
-- [ ] **Step 3: Create the minimal complete Provider extension Skill**
+- [ ] **Step 2: Create the minimal complete Provider extension Skill**
 
 Create `skills/provider-extension/SKILL.md` with this content:
 
@@ -229,20 +176,24 @@ node --check webui/app.js
 离线测试通过不代表平台真实可用。准备一份最小联调说明，列出模型、请求次数、预计费用和成功判据。只有用户明确授权并自行提供凭据后才能执行；真实结果属于用户本地适配，不构成 VidFast 官方兼容声明。
 ```
 
-- [ ] **Step 4: Run the focused Skill tests and verify they pass**
+- [ ] **Step 3: Run the bundled Skill validator and verify it passes**
 
 Run:
 
 ```bash
-python3 -m unittest -v test_provider_extension_docs.py
+python3 /Users/guyue/.codex/skills/.system/skill-creator/scripts/quick_validate.py skills/provider-extension
 ```
 
-Expected: `Ran 4 tests` and `OK`.
+Expected: `Skill is valid!` and exit code `0`.
 
-- [ ] **Step 5: Commit the Skill and its contract**
+- [ ] **Step 4: Review the Skill against the approved safety boundary**
+
+Read `skills/provider-extension/SKILL.md` end to end and confirm it explicitly covers official-documentation gating, direct source edits, adapter reuse criteria, paid-task recovery, credential secrecy, response sanitization, temporary-file cleanup, offline tests, and separate authorization for live paid testing. Revise ambiguous prose before committing; do not add generic advice or speculative platform rules.
+
+- [ ] **Step 5: Commit the Skill**
 
 ```bash
-git add skills/provider-extension/SKILL.md test_provider_extension_docs.py
+git add skills/provider-extension/SKILL.md
 git commit -m "docs: add provider extension skill"
 ```
 
@@ -258,27 +209,45 @@ git commit -m "docs: add provider extension skill"
 - Consumes: `skills/provider-extension/SKILL.md` from Task 1.
 - Produces: a user workflow at `docs/provider-extension.md` and README links that use the exact Skill path `skills/provider-extension/SKILL.md`.
 
-- [ ] **Step 1: Add failing guide and README scope tests**
+- [ ] **Step 1: Add failing repository-link and README scope tests**
 
-Add these methods to `ProviderExtensionDocumentationTests` in `test_provider_extension_docs.py`:
+Create `test_provider_extension_docs.py` with this content:
 
 ```python
-    def test_user_guide_explains_inputs_flow_and_responsibility(self):
-        guide = GUIDE_PATH.read_text(encoding="utf-8")
-        for token in (
-                "官方 API 文档", "skills/provider-extension/SKILL.md",
-                "直接修改源码", "离线测试", "真实联调", "本地定制",
-                "不属于 VidFast 官方支持"):
-            with self.subTest(token=token):
-                self.assertIn(token, guide)
+import re
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent
+SKILL_PATH = ROOT / "skills" / "provider-extension" / "SKILL.md"
+GUIDE_PATH = ROOT / "docs" / "provider-extension.md"
+README_PATH = ROOT / "README.md"
+
+
+class ProviderExtensionDocumentationTests(unittest.TestCase):
+    def test_expected_repository_files_exist(self):
+        self.assertTrue(SKILL_PATH.is_file())
+        self.assertTrue(GUIDE_PATH.is_file())
+
+    def test_local_documentation_links_resolve(self):
+        readme = README_PATH.read_text(encoding="utf-8")
+        targets = re.findall(r"\[[^]]+\]\(((?:docs|skills)/[^)]+)\)", readme)
+        self.assertIn("docs/provider-extension.md", targets)
+        self.assertIn("skills/provider-extension/SKILL.md", targets)
+        for target in targets:
+            with self.subTest(target=target):
+                self.assertTrue((ROOT / target).is_file())
 
     def test_readme_does_not_equate_base_url_with_protocol_compatibility(self):
         readme = README_PATH.read_text(encoding="utf-8")
         self.assertNotIn("也可以替换为兼容服务地址", readme)
         self.assertIn("更换 Base URL 不会自动适配另一种 API 协议", readme)
-        self.assertIn("docs/provider-extension.md", readme)
-        self.assertIn("skills/provider-extension/SKILL.md", readme)
         self.assertIn("用户本地定制", readme)
+
+
+if __name__ == "__main__":
+    unittest.main()
 ```
 
 - [ ] **Step 2: Run the focused tests and verify the new assertions fail**
@@ -289,7 +258,7 @@ Run:
 python3 -m unittest -v test_provider_extension_docs.py
 ```
 
-Expected: the four Skill tests pass; the guide test errors with `FileNotFoundError`; the README test fails because the old compatibility sentence remains.
+Expected: the file-existence and link tests fail because `docs/provider-extension.md` is absent; the README scope test fails because the old compatibility sentence remains.
 
 - [ ] **Step 3: Create the concise user guide**
 
@@ -376,7 +345,7 @@ Run:
 python3 -m unittest -v test_provider_extension_docs.py
 ```
 
-Expected: `Ran 6 tests` and `OK`.
+Expected: `Ran 3 tests` and `OK`.
 
 - [ ] **Step 7: Run the existing README/static contract tests**
 
@@ -415,7 +384,7 @@ Run:
 python3 -m unittest discover -v
 ```
 
-Expected: all existing 336 tests plus the 6 new documentation tests pass; total expected count is 342 and the final line is `OK`.
+Expected: all existing 336 tests plus the 3 new documentation tests pass; total expected count is 339 and the final line is `OK`.
 
 - [ ] **Step 2: Run Python compilation checks**
 
@@ -463,4 +432,3 @@ Clarified that changing Base URL alone does not adapt another API protocol.
 No runtime Provider, FireArk, MiniMax official direct API, or plugin-system code was added.
 All offline tests and syntax checks passed; no live paid request was sent.
 ```
-
