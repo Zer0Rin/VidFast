@@ -51,6 +51,14 @@ class CanvasStoreTests(unittest.TestCase):
             0o600,
         )
 
+    def test_long_lived_store_observes_project_created_by_another_process(self):
+        other = CanvasStore(
+            self.root, clock=lambda: 1001, id_factory=lambda: "external-project")
+        other.create_project("MCP 创建")
+
+        self.assertIn(
+            "external-project", {item["id"] for item in self.store.list_projects()})
+
     def test_schema_one_data_migrates_to_classic_without_losing_graph(self):
         legacy_root = self.root / "legacy"
         (legacy_root / "canvases").mkdir(parents=True)

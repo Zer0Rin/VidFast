@@ -21,6 +21,7 @@ import '@xyflow/react/dist/style.css';
 
 import type {
   AssetRecord,
+  CanvasDocument,
   CanvasEdge,
   CanvasNode,
   CanvasRecord,
@@ -74,6 +75,10 @@ export interface CanvasWorkspaceProps {
   onAppendWorkflow: (document: CanvasRecord, offset: Point) => void;
   onAutoLayout: () => void;
   onImportAsset: (projectId: string, file: File) => Promise<AssetRecord>;
+  onExportWorkflowPackage: (
+    projectId: string, workflow: Record<string, unknown>) => Promise<Blob>;
+  onImportWorkflowPackage: (
+    projectId: string, file: File) => Promise<CanvasDocument>;
   onRunGeneration: (nodeId: string) => void;
   runStatusByNode: Record<string, string>;
   focusNodeId: string | null;
@@ -92,6 +97,8 @@ function Editor({
   onAppendWorkflow,
   onAutoLayout,
   onImportAsset,
+  onExportWorkflowPackage,
+  onImportWorkflowPackage,
   onRunGeneration,
   runStatusByNode,
   focusNodeId,
@@ -259,6 +266,10 @@ function Editor({
             selectedIds={selectedIds}
             onImport={(document) => onAppendWorkflow(
               { ...canvas, ...document }, { x: 48, y: 48 })}
+            onExportPackage={(workflow) => onExportWorkflowPackage(
+              canvas.project_id, workflow)}
+            onImportPackage={(file) => onImportWorkflowPackage(
+              canvas.project_id, file)}
           />
         </div>
       </div>

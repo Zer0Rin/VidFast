@@ -90,6 +90,8 @@ python3 vidfast_webui.py
 
 导入素材会复制到 `output/vidfast_webui/canvas/` 下的受管目录。画布文档只保存受管素材 ID，不保存原始绝对路径、文件字节、临时对象 URL 或确认令牌。任务仍统一显示在全局任务栏中，并沿用快速生成的持久化、恢复查询和本地视频下载机制。
 
+工具栏可以导出轻量的 `.vidfast.json`，也可以导出包含受管素材的 `.vidfast.zip`。ZIP 导入会校验清单、路径和文件摘要，把素材重新注册为当前项目的新 ID 后再追加节点，不会引用原项目的素材 ID。
+
 仓库中的 `画布/` 不是运行依赖；新画布参考了其中有效的本地 ComfyUI 协议与交互经验，但由 `canvas_ui/` 和独立 Python 服务重新实现，并随 WebUI 从 `webui/canvas/` 提供。
 
 #### 让 Codex 通过本地 MCP 处理画布
@@ -109,6 +111,8 @@ args = [
 ```
 
 网页点击“交给 Codex”后只会创建本地待办。回到绑定的 Codex 任务输入“处理待办”，Codex 可通过 `list_pending_requests` 读取冻结内容，通过返回的 `delivery_relative_path` 写入 `manifest.json`、`result.md` 和媒体文件，最后创建 `READY` 并调用 `publish_delivery`。只有发布验收通过后，结果才会进入素材库并显示在画布中。
+
+MCP 中的 `prepare_video_run` / `submit_video_run` 和 `prepare_comfyui_run` / `submit_comfyui_run` 是本地原生执行工具：前者仍要求使用预检返回的单次确认令牌，后者只连接已配置的本机 ComfyUI。它们直接使用 VidFast 的持久任务和受管素材服务，不调用或反向代理 Codex。
 
 #### 本地 ComfyUI
 

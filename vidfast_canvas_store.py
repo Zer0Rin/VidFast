@@ -80,6 +80,15 @@ class CanvasStore:
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
             self._projects = self._load_or_create_projects()
+            self._projects_signature = self._file_signature(self.projects_path)
+
+    @staticmethod
+    def _file_signature(path):
+        try:
+            stat_result = Path(path).stat()
+            return stat_result.st_mtime_ns, stat_result.st_size
+        except OSError:
+            return None
 
     @staticmethod
     def _public(value):
@@ -255,8 +264,16 @@ class CanvasStore:
             "schema_version": SCHEMA_VERSION,
             "projects": self._projects,
         })
+        self._projects_signature = self._file_signature(self.projects_path)
+
+    def _refresh_projects_if_changed(self):
+        signature = self._file_signature(self.projects_path)
+        if signature != self._projects_signature:
+            self._projects = self._load_or_create_projects()
+            self._projects_signature = self._file_signature(self.projects_path)
 
     def _project(self, project_id, deleted=None):
+        self._refresh_projects_if_changed()
         self._validate_id(project_id, "项目 ID")
         for project in self._projects:
             if project["id"] != project_id:
@@ -275,6 +292,7 @@ class CanvasStore:
 
     def list_projects(self, deleted=False):
         with self._lock:
+            self._refresh_projects_if_changed()
             return self._public([
                 item for item in self._projects
                 if (item["deleted_at"] is not None) is deleted
@@ -282,6 +300,7 @@ class CanvasStore:
 
     def create_project(self, name):
         with self._lock:
+            self._refresh_projects_if_changed()
             name = self._validate_name(name, "项目名", 60)
             project_id = self._fresh_id({item["id"] for item in self._projects})
             now = int(self.clock())

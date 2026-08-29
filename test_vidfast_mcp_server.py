@@ -200,6 +200,43 @@ class VidFastMCPServerTests(unittest.TestCase):
             "get_job", {"job_id": queued["job_id"]}))
         self.assertEqual(refreshed["provider"], "comfyui")
 
+    def test_video_tools_prepare_and_queue_after_explicit_confirmation(self):
+        canvas = self.structured(self.call("create_canvas", {
+            "project_id": "default", "title": "MCP Video", "kind": "classic",
+        }))
+        canvas = self.structured(self.call("add_nodes", {
+            "canvas_id": canvas["id"], "base_revision": 0,
+            "idempotency_key": "add-video", "nodes": [
+                {"id": "prompt1", "type": "prompt", "position": {"x": 0, "y": 0},
+                 "data": {"text": "夜里的纸船"}},
+                {"id": "video1", "type": "video_generation",
+                 "position": {"x": 300, "y": 0}, "data": {
+                     "model_id": "seedance-2.0", "parameters": {
+                         "duration": 5, "resolution": "720p",
+                         "aspect_ratio": "16:9", "generate_audio": False,
+                         "watermark": False,
+                     }}},
+            ],
+        }))
+        canvas = self.structured(self.call("connect_nodes", {
+            "canvas_id": canvas["id"], "base_revision": canvas["revision"],
+            "idempotency_key": "connect-video", "edges": [{
+                "id": "edge1", "source": "prompt1", "target": "video1",
+                "sourceHandle": "output", "targetHandle": "prompt",
+            }],
+        }))
+        prepared = self.structured(self.call("prepare_video_run", {
+            "canvas_id": canvas["id"], "node_id": "video1",
+        }))
+        self.assertIn("billing_note", prepared["summary"])
+        with mock.patch.object(self.services, "_start_video_job", return_value=True):
+            queued = self.structured(self.call("submit_video_run", {
+                "token": prepared["token"], "snapshot": prepared["snapshot"],
+            }))
+        self.assertEqual(queued["status"], "queued")
+        job = self.structured(self.call("get_job", {"job_id": queued["job_id"]}))
+        self.assertEqual(job["provider"], "video")
+
     def test_stdio_ignores_notifications_and_emits_one_line_per_response(self):
         source = io.StringIO("\n".join((
             json.dumps({

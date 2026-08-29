@@ -11,10 +11,12 @@ from pathlib import Path
 
 from vidfast_canvas_assets import CanvasAssetError, CanvasAssetStore
 from vidfast_canvas_graph import CanvasGraphService
+from vidfast_canvas_service import CanvasRunService
 from vidfast_canvas_store import CanvasStore, CanvasStoreError, ID_RE
 from vidfast_codex_mailbox import CodexMailbox, CodexMailboxError
 from vidfast_task_store import PersistentTaskStore
 from vidfast_comfyui import ComfyUIError, ComfyUIService
+from vidfast_canvas_video import CanvasVideoError, CanvasVideoExecutor
 
 
 SUPPORTED_PROTOCOL_VERSION = "2025-11-25"
@@ -155,6 +157,12 @@ class VidFastMCPServices:
             self.canvas_root, self.canvas_store, self.asset_store,
             self.task_store)
         self._active_comfy_jobs = set()
+        self.video_runs = CanvasRunService(
+            self.canvas_store, self.asset_store)
+        self.video = CanvasVideoExecutor(
+            self.output_dir, self.video_runs, self.canvas_store,
+            self.asset_store, self.task_store)
+        self._active_video_jobs = set()
         self._worker_lock = threading.Lock()
         self.mailbox.recover_ready_deliveries()
 
@@ -173,6 +181,11 @@ class VidFastMCPServices:
         self.comfyui.canvas_store = self.canvas_store
         self.comfyui.asset_store = self.asset_store
         self.comfyui.task_store = self.task_store
+        self.video_runs.canvas_store = self.canvas_store
+        self.video_runs.asset_store = self.asset_store
+        self.video.canvas_store = self.canvas_store
+        self.video.asset_store = self.asset_store
+        self.video.task_store = self.task_store
 
     @staticmethod
     def _closed_arguments(name, arguments):
@@ -207,6 +220,22 @@ class VidFastMCPServices:
             finally:
                 with self._worker_lock:
                     self._active_comfy_jobs.discard(job_id)
+
+        threading.Thread(target=execute, daemon=True).start()
+        return True
+
+    def _start_video_job(self, job_id):
+        with self._worker_lock:
+            if job_id in self._active_video_jobs:
+                return False
+            self._active_video_jobs.add(job_id)
+
+        def execute():
+            try:
+                self.video.execute(job_id)
+            finally:
+                with self._worker_lock:
+                    self._active_video_jobs.discard(job_id)
 
         threading.Thread(target=execute, daemon=True).start()
         return True
@@ -302,6 +331,14 @@ class VidFastMCPServices:
         if name == "fail_codex_request":
             return self.mailbox.fail_request(
                 arguments["canvas_id"], arguments["run_id"], arguments["error"])
+        if name == "prepare_video_run":
+            return self.video.prepare_run(
+                arguments["canvas_id"], arguments["node_id"], "mcp-stdio")
+        if name == "submit_video_run":
+            result = self.video.submit_run(
+                arguments["token"], arguments["snapshot"], "mcp-stdio")
+            self._start_video_job(result["job_id"])
+            return result
         if name == "prepare_comfyui_run":
             return self.comfyui.prepare_run(
                 arguments["canvas_id"], arguments["node_id"], "mcp-stdio")
@@ -317,11 +354,10 @@ class VidFastMCPServices:
                 raise MCPToolError("job_not_found", "任务不存在", 404)
             if self.comfyui.has_run(job_id) and job.get("status") != "succeeded":
                 self._start_comfy_job(job_id)
+            elif (self.video.has_run(job_id) and job.get("task_id") and
+                  job.get("status") != "succeeded"):
+                self._start_video_job(job_id)
             return self.task_store.get(job_id)
-        if name in {"prepare_video_run", "submit_video_run"}:
-            raise MCPToolError(
-                "feature_not_ready",
-                "该原生执行工具将在对应执行适配器启用后可用", 409)
         raise KeyError(name)
 
 
@@ -393,7 +429,7 @@ def dispatch(message, services):
             value = services.call(name, params.get("arguments", {}))
             return _rpc_result(request_id, _tool_result(value))
         except (MCPToolError, CanvasStoreError, CanvasAssetError,
-                CodexMailboxError, ComfyUIError) as error:
+                CodexMailboxError, ComfyUIError, CanvasVideoError) as error:
             payload = {
                 "code": getattr(error, "code", "tool_error"),
                 "message": str(error),

@@ -59,6 +59,11 @@ from vidfast_canvas_service import CanvasRunService, CanvasServiceError
 from vidfast_canvas_graph import CanvasGraphService
 from vidfast_codex_mailbox import CodexMailbox, CodexMailboxError
 from vidfast_comfyui import ComfyUIError, ComfyUIService
+from vidfast_workflow_package import (
+    MAX_PACKAGE_BYTES,
+    WorkflowPackageError,
+    WorkflowPackageService,
+)
 
 
 KIND_NAMES = {"image": "图片", "video": "视频", "audio": "音频"}
@@ -390,6 +395,8 @@ class WebUIApp:
             self.comfyui_service = comfyui_service or ComfyUIService(
                 canvas_root, self.canvas_store, self.canvas_asset_store,
                 self.history)
+            self.workflow_packages = WorkflowPackageService(
+                self.canvas_store, self.canvas_asset_store)
         except Exception:
             self.release_instance_lock()
             raise
@@ -423,7 +430,8 @@ class WebUIApp:
                        if error.latest is not None else None)
             return WebUIError(error.code, str(error), error.status, details)
         if isinstance(error, (CanvasAssetError, CanvasServiceError,
-                              CodexMailboxError, ComfyUIError)):
+                              CodexMailboxError, ComfyUIError,
+                              WorkflowPackageError)):
             details = None
             latest = getattr(error, "latest", None)
             if latest is not None:
@@ -1837,6 +1845,28 @@ def _handler_for(app):
                     raise WebUIError(
                         "validation_error", "工作流导入请求字段无效")
                 self._send_json(201, result)
+                return True
+            if path == "/api/canvas/workflows/export":
+                payload = self._json_object(maximum=4 * 1024 * 1024)
+                if set(payload) != {"project_id", "workflow"}:
+                    raise WebUIError("validation_error", "工作流导出字段无效")
+                archive = app.canvas_call(
+                    app.workflow_packages.export_zip,
+                    payload["project_id"], payload["workflow"])
+                self._send_bytes(
+                    200, archive, "application/zip",
+                    extra_headers={
+                        "Content-Disposition": 'attachment; filename="workflow.vidfast.zip"',
+                    })
+                return True
+            if path == "/api/canvas/workflows/import":
+                body = self._read_body(maximum=MAX_PACKAGE_BYTES + 1024 * 1024)
+                project_id, uploaded = app.parse_canvas_asset_upload(
+                    self.headers.get("Content-Type", ""), body)
+                workflow = app.canvas_call(
+                    app.workflow_packages.import_zip,
+                    project_id, uploaded["data"])
+                self._send_json(201, workflow)
                 return True
             match = re.fullmatch(
                 r"/api/canvas/codex/requests/([^/]+)/([^/]+)/(claim|cancel|fail|publish)",

@@ -332,6 +332,36 @@ export class CanvasApi {
       '/api/canvas/comfyui/config', 'PUT', { base_urls: baseUrls });
   }
 
+  async exportWorkflowPackage(
+    projectId: string,
+    workflow: Record<string, unknown>,
+  ): Promise<Blob> {
+    const response = await fetch('/api/canvas/workflows/export', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-VidFast-Session': this.sessionToken,
+      },
+      body: JSON.stringify({ project_id: projectId, workflow }),
+    });
+    if (!response.ok) await parseResponse<never>(response);
+    return response.blob();
+  }
+
+  async importWorkflowPackage(
+    projectId: string,
+    file: File,
+  ): Promise<CanvasDocument> {
+    const form = new FormData();
+    form.append('project_id', projectId);
+    form.append('file', file);
+    return parseResponse<CanvasDocument>(await fetch('/api/canvas/workflows/import', {
+      method: 'POST',
+      headers: { 'X-VidFast-Session': this.sessionToken },
+      body: form,
+    }));
+  }
+
   async prepareRun(canvasId: string, nodeId: string): Promise<PreparedRun> {
     const wire = await this.json<Omit<PreparedRun, 'confirmation_token'> & {
       token: string;

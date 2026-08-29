@@ -78,6 +78,15 @@ class CanvasAssetStore:
         with self._lock:
             self._secure_directory(self.root)
             self._assets = self._load_or_create()
+            self._metadata_signature = self._file_signature(self.metadata_path)
+
+    @staticmethod
+    def _file_signature(path):
+        try:
+            stat_result = Path(path).stat()
+            return stat_result.st_mtime_ns, stat_result.st_size
+        except OSError:
+            return None
 
     @staticmethod
     def _public(value):
@@ -132,6 +141,13 @@ class CanvasAssetStore:
             "schema_version": SCHEMA_VERSION,
             "assets": self._assets,
         })
+        self._metadata_signature = self._file_signature(self.metadata_path)
+
+    def _refresh_if_changed(self):
+        signature = self._file_signature(self.metadata_path)
+        if signature != self._metadata_signature:
+            self._assets = self._load_or_create()
+            self._metadata_signature = self._file_signature(self.metadata_path)
 
     def _load_or_create(self):
         if not self.metadata_path.exists():
@@ -218,6 +234,7 @@ class CanvasAssetStore:
 
     def import_bytes(self, project_id, filename, content_type, data):
         with self._lock:
+            self._refresh_if_changed()
             self._live_project(project_id)
             display_name = self._display_name(filename)
             extension = Path(display_name).suffix.lower()
@@ -310,6 +327,7 @@ class CanvasAssetStore:
                     pass
 
     def _find(self, asset_id, deleted=False):
+        self._refresh_if_changed()
         self._validate_id(asset_id)
         for item in self._assets:
             if (item["id"] == asset_id and
@@ -323,6 +341,7 @@ class CanvasAssetStore:
 
     def list(self, project_id=None, deleted=False):
         with self._lock:
+            self._refresh_if_changed()
             if project_id is not None:
                 self._validate_id(project_id, "项目 ID")
             values = [

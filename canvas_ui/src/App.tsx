@@ -217,16 +217,13 @@ export function App() {
         const canvasId = latestDraftRef.current?.id;
         if (canvasId && !dirtyRef.current) {
           await reconcileResults(canvasId);
-          if (requests.some((request) =>
-            request.canvas_id === canvasId && request.status === 'imported')) {
-            const fresh = await api.getCanvas(canvasId);
-            if (fresh.revision > revisionRef.current && !dirtyRef.current) {
-              revisionRef.current = fresh.revision;
-              latestDraftRef.current = fresh;
-              dispatch({ type: 'load', canvas: fresh });
-              updateBootstrapCanvas(fresh);
-              setSaveLabel('已保存');
-            }
+          const fresh = await api.getCanvas(canvasId);
+          if (fresh.revision > revisionRef.current && !dirtyRef.current) {
+            revisionRef.current = fresh.revision;
+            latestDraftRef.current = fresh;
+            dispatch({ type: 'load', canvas: fresh });
+            updateBootstrapCanvas(fresh);
+            setSaveLabel('已保存');
           }
         }
       } catch (error) {
@@ -916,6 +913,16 @@ export function App() {
                       (item) => item.id !== asset.id)],
                   } : value);
                   return asset;
+                }}
+                onExportWorkflowPackage={(projectId, workflow) => {
+                  const api = apiRef.current;
+                  if (!api) return Promise.reject(new Error('画布服务尚未就绪'));
+                  return api.exportWorkflowPackage(projectId, workflow);
+                }}
+                onImportWorkflowPackage={async (projectId, file) => {
+                  const api = apiRef.current;
+                  if (!api) throw new Error('画布服务尚未就绪');
+                  return api.importWorkflowPackage(projectId, file);
                 }}
                 onRunGeneration={(nodeId) => void startRun(nodeId)}
                 runStatusByNode={runStatusByNode}

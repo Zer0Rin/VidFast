@@ -921,6 +921,8 @@ class CanvasHTTPTests(unittest.TestCase):
             ("POST", "/api/canvas/codex/requests/c1/r1/cancel"),
             ("POST", "/api/canvas/codex/requests/c1/r1/publish"),
             ("POST", "/api/canvas/comfyui/workflows"),
+            ("POST", "/api/canvas/workflows/export"),
+            ("POST", "/api/canvas/workflows/import"),
             ("PUT", "/api/canvas/comfyui/config"),
             ("POST", "/api/canvas/runs/prepare"),
             ("POST", "/api/canvas/runs/submit"),
@@ -1235,6 +1237,35 @@ class CanvasHTTPTests(unittest.TestCase):
         self.assertEqual((status, submitted["status"]), (202, "queued"))
         self.assertEqual(
             self.app.history.get(submitted["job_id"])["provider"], "comfyui")
+
+    def test_workflow_zip_http_round_trip_imports_managed_asset(self):
+        asset = self.app.canvas_asset_store.import_bytes(
+            "default", "package.png", "image/png", self.PNG)
+        workflow = {
+            "schema_version": 1, "title": "ZIP 工作流",
+            "nodes": [{
+                "id": "asset1", "type": "asset", "position": {"x": 0, "y": 0},
+                "data": {"asset_id": asset["id"]},
+            }],
+            "edges": [], "viewport": {"x": 0, "y": 0, "zoom": 1},
+        }
+        body = json.dumps({
+            "project_id": "default", "workflow": workflow,
+        }).encode("utf-8")
+        status, headers, archive = self.request(
+            "POST", "/api/canvas/workflows/export", body,
+            headers={"Content-Type": "application/json"})
+        self.assertEqual((status, headers["Content-Type"]), (200, "application/zip"))
+
+        package_body, content_type = self.asset_multipart(
+            "default", "workflow.vidfast.zip", "application/zip", archive)
+        status, _, imported = self.request(
+            "POST", "/api/canvas/workflows/import", package_body,
+            headers={"Content-Type": content_type})
+        self.assertEqual(status, 201)
+        document = json.loads(imported.decode("utf-8"))
+        self.assertNotEqual(
+            document["nodes"][0]["data"]["asset_id"], asset["id"])
 
     def test_oversized_asset_upload_is_rejected_before_body_read_or_persist(self):
         connection = http.client.HTTPConnection(

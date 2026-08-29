@@ -192,6 +192,18 @@ class CanvasAssetStoreTests(unittest.TestCase):
             self.assets.import_bytes("missing", "x.png", "image/png", PNG_BYTES)
         self.assertEqual(caught.exception.code, "project_not_found")
 
+    def test_long_lived_store_observes_asset_imported_by_another_process(self):
+        other = CanvasAssetStore(
+            self.root / "asset-data", self.canvases,
+            clock=lambda: 1001, id_factory=lambda: "external-asset",
+            mime_probe=lambda _path: "image/png")
+        imported = other.import_bytes(
+            "default", "mcp.png", "image/png", PNG_BYTES)
+
+        self.assertEqual(self.assets.get(imported["id"])["display_name"], "mcp.png")
+        self.assertEqual(self.assets.resolve_content(imported["id"])[0].read_bytes(),
+                         PNG_BYTES)
+
     def test_rename_and_move_unreferenced_asset_preserve_managed_content(self):
         project = self.canvases.create_project("P")
         item = self._import_png()
