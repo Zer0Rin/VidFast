@@ -53,6 +53,11 @@ async function confirmAndObserveTask(page: Page, expectedResultCount: number) {
 
 test('canvas survives reload and reconciles distinct paid runs through the fake provider', async ({ page }) => {
   test.setTimeout(60_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') pageErrors.push(message.text());
+  });
   await page.goto('/canvas/');
   await expect(page.getByRole('link', { name: '快速生成', exact: true })).toHaveAttribute('href', '/');
 
@@ -66,7 +71,31 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
 
   await page.setViewportSize({ width: 790, height: 755 });
   await page.getByLabel('新增节点').selectOption('prompt');
-  await page.locator('.react-flow__node-prompt').click();
+  const disposablePrompt = page.locator('.react-flow__node-prompt');
+  const saveStatus = page.getByRole('status');
+  await expect(saveStatus).toHaveText('已保存', { timeout: 5_000 });
+  let savesDuringDrag = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().includes('/api/canvas/canvases/')) {
+      savesDuringDrag += 1;
+    }
+  });
+  const promptBox = await disposablePrompt.boundingBox();
+  if (!promptBox) throw new Error('Prompt node has no bounding box');
+  await page.mouse.move(promptBox.x + 70, promptBox.y + 18);
+  await page.mouse.down();
+  await page.mouse.move(promptBox.x + 130, promptBox.y + 58, { steps: 6 });
+  await page.waitForTimeout(700);
+  const draggedPromptBox = await disposablePrompt.boundingBox();
+  expect(draggedPromptBox?.x).toBeGreaterThan(promptBox.x + 40);
+  await expect(disposablePrompt.getByText('在检查器中输入镜头描述')).toBeVisible();
+  await expect(saveStatus).toHaveText('已保存');
+  expect(savesDuringDrag).toBe(0);
+  await page.mouse.up();
+  await expect.poll(() => savesDuringDrag).toBe(1);
+  await expect(saveStatus).toHaveText('已保存', { timeout: 5_000 });
+  expect(pageErrors).toEqual([]);
+  await expect(page.getByRole('complementary', { name: '节点检查器' })).toBeVisible();
   await expect(page.locator('.flow-toolbar').getByRole(
     'button', { name: '删除选择' })).toBeVisible();
   await page.locator('.flow-toolbar').getByRole('button', { name: '删除选择' }).click();

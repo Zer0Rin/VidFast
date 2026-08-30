@@ -125,8 +125,9 @@ button { cursor: pointer; }
 @keyframes splice { to { background-position: 34px 0; } }
 
 @media (max-width: 980px) {
-  .canvas-shell { grid-template-columns: 190px minmax(340px, 1fr); }
-  .inspector-rail { display: none; }
+  .canvas-shell { grid-template-columns: 150px minmax(300px, 1fr) 240px; }
+  .project-rail { padding: 16px 8px; }
+  .inspector-rail { padding: 16px 12px; }
 }
 @media (max-width: 700px) {
   body { overflow: auto; }
@@ -135,6 +136,7 @@ button { cursor: pointer; }
   .workspace-tabs { margin-right: auto; }
   .canvas-shell { height: calc(100vh - 58px); grid-template-columns: 1fr; }
   .project-rail { display: none; }
+  .inspector-rail { display: none; }
   .stage-toolbar { padding: 0 12px; }
   .stage-tools button { padding: 0 7px; }
   .stage-tools button:first-child { display: none; }

@@ -109,6 +109,7 @@ function Editor({
   const [edges, setEdges] = useEdgesState<CanvasEdge>(canvas.edges);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedIdsRef = useRef<string[]>([]);
   const dragBase = useRef<CanvasRecord | null>(null);
   const clipboard = useRef<WorkflowFile | null>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
@@ -116,7 +117,10 @@ function Editor({
   const { fitView, screenToFlowPosition, setCenter } = useReactFlow<CanvasNode, CanvasEdge>();
 
   useEffect(() => {
-    setNodes(canvas.nodes);
+    const selection = new Set(selectedIdsRef.current);
+    setNodes(canvas.nodes.map((node) => selection.has(node.id)
+      ? { ...node, selected: true }
+      : node));
     setEdges(canvas.edges);
   }, [canvas.id, canvas.revision, canvas.nodes, canvas.edges]);
 
@@ -175,12 +179,13 @@ function Editor({
     if (dragging && dragBase.current === null) {
       dragBase.current = canvas;
     }
+    if (dragging) return;
     if (dragEnded) {
       const base = dragBase.current ?? canvas;
       dragBase.current = null;
       publish(next, edges, true, base);
     } else {
-      publish(next, edges, !dragging);
+      publish(next, edges, true);
     }
   }
 
@@ -234,6 +239,7 @@ function Editor({
     if (!editing && (event.key === 'Backspace' || event.key === 'Delete') && selectedIds.length) {
       onDeleteSelection(selectedIds);
       onSelectNode(null);
+      selectedIdsRef.current = [];
       setSelectedIds([]);
       event.preventDefault();
     } else if (command && event.key.toLowerCase() === 'c' && selectedIds.length) {
@@ -268,6 +274,7 @@ function Editor({
             onClick={() => {
               onDeleteSelection(selectedIds);
               onSelectNode(null);
+              selectedIdsRef.current = [];
               setSelectedIds([]);
             }}>删除选择</button>
           <button type="button" onClick={() => {
@@ -314,6 +321,7 @@ function Editor({
           onNodeClick={(_event, node) => onSelectNode(node.id)}
           onSelectionChange={({ nodes: selection }) => {
             const next = selection.map((node) => node.id);
+            selectedIdsRef.current = next;
             setSelectedIds((current) =>
               current.length === next.length && current.every(
                 (id, index) => id === next[index]) ? current : next);
