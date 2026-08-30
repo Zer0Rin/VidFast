@@ -20,7 +20,9 @@ describe('SmartComposer', () => {
       }]}
       onChange={onChange}
     />);
-    fireEvent.change(screen.getByRole('textbox', { name: '创作要求' }), {
+    const promptInput = screen.getByRole('textbox', { name: '创作要求' });
+    expect(promptInput).not.toHaveAttribute('placeholder');
+    fireEvent.change(promptInput, {
       target: { value: '生成三个雨夜纸船方案' },
     });
     expect(onChange).toHaveBeenCalledWith({

@@ -40,7 +40,6 @@ export function SmartComposer({
         <textarea
           aria-label="创作要求"
           value={value.prompt}
-          placeholder="例如：根据角色参考图，先整理三种镜头方案，再生成雨夜街道上的纸船画面。"
           onChange={(event) => onChange({ ...value, prompt: event.target.value })}
         />
       </label>
