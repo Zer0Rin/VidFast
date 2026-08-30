@@ -161,6 +161,27 @@ button { cursor: pointer; }
 .flow-toolbar button { flex: 0 0 auto; min-height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: white; color: #52636e; font-size: 9px; white-space: nowrap; }
 .flow-toolbar button:nth-child(2) { border-color: #dec18d; color: #825c1e; }
 .create-menu select { min-height: 28px; padding: 0 8px; border: 1px solid var(--blue); border-radius: 6px; background: white; color: var(--blue); font-size: 9px; }
+.pane-create-menu {
+  position: absolute; z-index: 12; width: 292px; padding: 10px;
+  border: 1px solid #bdcbd3; border-radius: 10px; background: rgba(250, 252, 253, .98);
+  box-shadow: 0 16px 38px rgba(24, 37, 51, .18);
+}
+.pane-create-menu header { display: flex; align-items: center; justify-content: space-between; padding: 1px 2px 8px; }
+.pane-create-menu header span { color: var(--muted); font: 700 8px/1 "SFMono-Regular", monospace; letter-spacing: .11em; text-transform: uppercase; }
+.pane-create-menu header button { min-height: 22px; border: 0; background: transparent; color: var(--blue); font-size: 8px; }
+.pane-create-menu > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.pane-create-menu > div button { min-height: 35px; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--ink); font-size: 9px; }
+.pane-create-menu > div button:hover { border-color: var(--blue); color: var(--blue); }
+.shortcut-dialog { width: min(540px, 100%); padding: 22px; border: 1px solid #bdcbd3; border-radius: 13px; background: var(--paper); box-shadow: var(--shadow); }
+.shortcut-dialog header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 15px; border-bottom: 1px solid var(--line); }
+.shortcut-dialog header span { color: var(--blue); font: 700 8px/1 "SFMono-Regular", monospace; letter-spacing: .12em; }
+.shortcut-dialog h2 { margin: 6px 0 0; font: 650 19px/1.2 "Avenir Next", sans-serif; }
+.shortcut-dialog header button { min-height: 30px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--blue); font-size: 9px; }
+.shortcut-dialog dl { margin: 12px 0 0; }
+.shortcut-dialog dl > div { display: grid; grid-template-columns: 175px minmax(0, 1fr); align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.shortcut-dialog dt, .shortcut-dialog dd { margin: 0; font-size: 10px; }
+.shortcut-dialog dd { color: var(--muted); }
+.shortcut-dialog kbd { display: inline-block; padding: 4px 6px; border: 1px solid #c6d1d7; border-bottom-width: 2px; border-radius: 5px; background: white; color: var(--ink); font: 650 8px/1 "SFMono-Regular", monospace; }
 .workflow-transfer { position: relative; display: flex; gap: 4px; }
 .workflow-transfer > input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .workflow-transfer > p { position: absolute; top: calc(100% + 8px); right: 0; width: 210px; margin: 0; padding: 7px; border: 1px solid #dfb9b9; border-radius: 6px; background: #fff7f7; color: #9a4141; font-size: 8px; }

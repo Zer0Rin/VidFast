@@ -66,6 +66,28 @@ describe('canvasReducer', () => {
     expect(state.present).toEqual(record());
   });
 
+  it('deletes selected connections without deleting their endpoint nodes', () => {
+    let state = canvasReducer(initialCanvasState, { type: 'load', canvas: record() });
+    state = canvasReducer(state, {
+      type: 'delete-selection', nodeIds: [], edgeIds: ['edge1'],
+    });
+    expect(state.present?.nodes).toHaveLength(3);
+    expect(state.present?.edges.map((edge) => edge.id)).toEqual(['edge2']);
+    state = canvasReducer(state, { type: 'undo' });
+    expect(state.present).toEqual(record());
+  });
+
+  it('deletes selected nodes and connections as one undoable operation', () => {
+    let state = canvasReducer(initialCanvasState, { type: 'load', canvas: record() });
+    state = canvasReducer(state, {
+      type: 'delete-selection', nodeIds: ['prompt1'], edgeIds: ['edge2'],
+    });
+    expect(state.present?.nodes.map((node) => node.id)).toEqual(['gen1', 'result1']);
+    expect(state.present?.edges).toEqual([]);
+    state = canvasReducer(state, { type: 'undo' });
+    expect(state.present).toEqual(record());
+  });
+
   it('copies generation nodes without paid run state and rejects result copies', () => {
     let state = canvasReducer(initialCanvasState, { type: 'load', canvas: record() });
     state = canvasReducer(state, {

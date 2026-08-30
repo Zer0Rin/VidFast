@@ -72,6 +72,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedCanvasNodeIds, setSelectedCanvasNodeIds] = useState<string[]>([]);
   const [saveLabel, setSaveLabel] = useState('正在装载');
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [runConfirmation, setRunConfirmation] = useState<RunConfirmation | null>(null);
@@ -404,6 +405,7 @@ export function App() {
     if (!job.canvas_id || !job.node_id) return;
     await selectCanvas(job.canvas_id);
     setSelectedNodeId(job.node_id);
+    setSelectedCanvasNodeIds([job.node_id]);
     setFocusNodeId(job.node_id);
     setTasksOpen(false);
   }
@@ -421,6 +423,7 @@ export function App() {
     if (!await flushDraft()) return;
     setLocation({ page: 'projects' });
     setSelectedNodeId(null);
+    setSelectedCanvasNodeIds([]);
     setSaveLabel('项目');
   }
 
@@ -432,6 +435,7 @@ export function App() {
     localStorage.removeItem('vidfast:last-canvas');
     setLocation({ page: 'project', projectId });
     setSelectedNodeId(null);
+    setSelectedCanvasNodeIds([]);
     setSaveLabel('项目主页');
   }
 
@@ -455,6 +459,7 @@ export function App() {
       latestDraftRef.current = canvas;
       dispatch({ type: 'load', canvas });
       setSelectedNodeId(null);
+      setSelectedCanvasNodeIds([]);
       localStorage.setItem('vidfast:last-project', canvas.project_id);
       localStorage.setItem('vidfast:last-canvas', canvas.id);
       setLocation({
@@ -600,6 +605,7 @@ export function App() {
       revisionRef.current = 0;
       dispatch({ type: 'clear' });
       setSelectedNodeId(null);
+      setSelectedCanvasNodeIds([]);
       localStorage.removeItem('vidfast:last-canvas');
       setLocation({ page: 'project', projectId: canvas.project_id });
       setSaveLabel('项目主页');
@@ -890,15 +896,20 @@ export function App() {
                   setSelectedNodeId(nodeId);
                   setFocusNodeId(null);
                 }}
+                onSelectNodes={(next) => setSelectedCanvasNodeIds((current) =>
+                  current.length === next.length && current.every(
+                    (id, index) => id === next[index]) ? current : next)}
                 onUndo={() => dispatch({ type: 'undo' })}
                 onRedo={() => dispatch({ type: 'redo' })}
                 canUndo={canvasState.past.length > 0}
                 canRedo={canvasState.future.length > 0}
-                onDeleteSelection={(ids) => {
-                  dispatch({ type: 'delete-nodes', nodeIds: ids });
-                  if (selectedNodeId && ids.includes(selectedNodeId)) {
+                onDeleteSelection={(nodeIds, edgeIds) => {
+                  dispatch({ type: 'delete-selection', nodeIds, edgeIds });
+                  if (selectedNodeId && nodeIds.includes(selectedNodeId)) {
                     setSelectedNodeId(null);
                   }
+                  setSelectedCanvasNodeIds((current) => current.filter(
+                    (id) => !nodeIds.includes(id)));
                 }}
                 onAddNode={addNode}
                 onDuplicateSelection={(ids, keepIncoming) => dispatch({
@@ -951,7 +962,7 @@ export function App() {
             {canvasState.present && (
               <CodexHandoff
                 canvas={canvasState.present}
-                selectedNodeIds={selectedNodeId ? [selectedNodeId] : []}
+                selectedNodeIds={selectedCanvasNodeIds}
                 requests={(bootstrap?.codex_requests ?? []).filter(
                   (request) => request.canvas_id === canvasState.present?.id)}
                 onCreate={createCodexRequest}
@@ -1000,6 +1011,8 @@ export function App() {
                 onDelete={() => {
                   dispatch({ type: 'delete-node', nodeId: selectedNode.id });
                   setSelectedNodeId(null);
+                  setSelectedCanvasNodeIds((current) => current.filter(
+                    (id) => id !== selectedNode.id));
                 }}
               />
             ) : (

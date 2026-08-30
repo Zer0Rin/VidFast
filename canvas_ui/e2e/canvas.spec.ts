@@ -70,9 +70,18 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
   await expect(page.locator('.flow-toolbar').getByText('浏览器验收画布')).toBeVisible();
 
   await page.setViewportSize({ width: 790, height: 755 });
-  await page.getByLabel('新增节点').selectOption('prompt');
+  await page.getByRole('button', { name: '快捷键' }).click();
+  const shortcutDialog = page.getByRole('dialog', { name: '画布快捷键' });
+  await expect(shortcutDialog).toContainText('双击空白处');
+  await expect(shortcutDialog).toContainText('删除选中节点或连线');
+  await shortcutDialog.getByRole('button', { name: '关闭' }).click();
+  await page.locator('.react-flow__pane').dblclick({ position: { x: 100, y: 260 } });
+  const paneCreateMenu = page.getByRole('menu', { name: '新增节点' });
+  await expect(paneCreateMenu).toBeVisible();
+  await paneCreateMenu.getByRole('menuitem', { name: '提示词' }).click();
   const disposablePrompt = page.locator('.react-flow__node-prompt');
   const saveStatus = page.getByRole('status');
+  await expect(saveStatus).toHaveText('有未保存更改');
   await expect(saveStatus).toHaveText('已保存', { timeout: 5_000 });
   let savesDuringDrag = 0;
   page.on('request', (request) => {
@@ -94,10 +103,19 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
   await page.mouse.up();
   await expect.poll(() => savesDuringDrag).toBe(1);
   await expect(saveStatus).toHaveText('已保存', { timeout: 5_000 });
+  const savesBeforeViewport = savesDuringDrag;
+  await page.locator('.react-flow__controls-zoomin').click();
+  const zoomedTransform = await page.locator('.react-flow__viewport').getAttribute('style');
+  expect(zoomedTransform).toContain('scale(');
+  await expect.poll(() => savesDuringDrag).toBe(savesBeforeViewport + 1);
+  await expect(saveStatus).toHaveText('已保存', { timeout: 5_000 });
+  await page.reload();
+  await expect(page.locator('.react-flow__viewport')).toHaveAttribute('style', zoomedTransform!);
   expect(pageErrors).toEqual([]);
   await expect(page.getByRole('complementary', { name: '节点检查器' })).toBeVisible();
   await expect(page.locator('.flow-toolbar').getByRole(
     'button', { name: '删除选择' })).toBeVisible();
+  await page.locator('.react-flow__node-prompt').click();
   await page.locator('.flow-toolbar').getByRole('button', { name: '删除选择' }).click();
   await expect(page.locator('.react-flow__node-prompt')).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -125,6 +143,21 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
     page.locator('.react-flow__node-asset .react-flow__handle[data-handleid="output"]'),
     page.locator('.react-flow__node-video_generation .react-flow__handle[data-handleid="reference_image"]'),
   );
+  await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+
+  const deleteSelection = page.locator('.flow-toolbar').getByRole(
+    'button', { name: '删除选择' });
+  await page.locator('.react-flow__pane').click({ position: { x: 24, y: 300 } });
+  await expect(deleteSelection).toBeDisabled();
+  await page.locator('.react-flow__edge').first().evaluate((element) => {
+    element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+  await expect(page.locator('.react-flow__edge.selected')).toHaveCount(1);
+  await expect(deleteSelection).toBeEnabled();
+  await deleteSelection.click();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+  await page.getByRole('button', { name: '撤销' }).click();
   await expect(page.locator('.react-flow__edge')).toHaveCount(2);
 
   await confirmAndObserveTask(page, 1);
@@ -239,6 +272,15 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
   await expect(page.locator('.task-drawer').getByText('Codex 生图')).toBeVisible();
   await expect(page.getByText('待 Codex 处理', { exact: true })).toHaveCount(2);
   await page.getByRole('button', { name: '关闭' }).click();
+  await page.locator('.react-flow__node-llm').click();
+  await page.locator('.react-flow__node-image_generation').click({ modifiers: ['Meta'] });
+  await page.getByRole('complementary', { name: '节点检查器' })
+    .getByLabel('处理方式').selectOption('workflow');
+  const selectedRequest = page.waitForRequest((request) =>
+    request.method() === 'POST' && request.url().endsWith('/api/canvas/codex/requests'));
+  await page.getByRole('button', { name: '交给 Codex', exact: true }).click();
+  const selectedBody = (await selectedRequest).postDataJSON() as { node_ids: string[] };
+  expect(selectedBody.node_ids).toHaveLength(2);
   await page.getByRole('complementary', { name: '项目' }).getByText(
     '浏览器验收项目', { exact: true }).click();
   await expect(page.getByText('智能画布', { exact: true })).toBeVisible();

@@ -43,7 +43,7 @@ import {
 } from '../nodes/VideoGenerationNode';
 import { validateConnection } from './connectionRules';
 import type { ConnectionLike } from './connectionRules';
-import { CreateMenu } from './CreateMenu';
+import { CreateMenu, PaneCreateMenu } from './CreateMenu';
 import { WorkflowTransfer } from './WorkflowTransferPanel';
 import { exportWorkflow, type WorkflowFile } from './workflowTransfer';
 
@@ -66,11 +66,12 @@ export interface CanvasWorkspaceProps {
     options: { recordHistory: boolean; historyBase?: CanvasRecord },
   ) => void;
   onSelectNode: (nodeId: string | null) => void;
+  onSelectNodes: (nodeIds: string[]) => void;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
   canRedo: boolean;
-  onDeleteSelection: (ids: string[]) => void;
+  onDeleteSelection: (nodeIds: string[], edgeIds: string[]) => void;
   onAddNode: (type: NodeType, position: Point) => void;
   onDuplicateSelection: (ids: string[], keepIncoming: boolean) => void;
   onAppendWorkflow: (document: CanvasRecord, offset: Point) => void;
@@ -89,6 +90,7 @@ function Editor({
   canvas,
   onChange,
   onSelectNode,
+  onSelectNodes,
   onUndo,
   onRedo,
   canUndo,
@@ -108,31 +110,32 @@ function Editor({
   const [nodes, setNodes] = useNodesState<CanvasNode>(canvas.nodes);
   const [edges, setEdges] = useEdgesState<CanvasEdge>(canvas.edges);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [shortcutOpen, setShortcutOpen] = useState(false);
+  const [paneCreate, setPaneCreate] = useState<{
+    screen: Point;
+    flow: Point;
+  } | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
   const selectedIdsRef = useRef<string[]>([]);
+  const selectedEdgeIdsRef = useRef<string[]>([]);
   const dragBase = useRef<CanvasRecord | null>(null);
   const clipboard = useRef<WorkflowFile | null>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
-  const previousNodeCount = useRef(canvas.nodes.length);
-  const { fitView, screenToFlowPosition, setCenter } = useReactFlow<CanvasNode, CanvasEdge>();
+  const { fitView, screenToFlowPosition, setCenter, setViewport } =
+    useReactFlow<CanvasNode, CanvasEdge>();
 
   useEffect(() => {
+    if (dragBase.current !== null) return;
     const selection = new Set(selectedIdsRef.current);
     setNodes(canvas.nodes.map((node) => selection.has(node.id)
       ? { ...node, selected: true }
       : node));
-    setEdges(canvas.edges);
+    const edgeSelection = new Set(selectedEdgeIdsRef.current);
+    setEdges(canvas.edges.map((edge) => edgeSelection.has(edge.id)
+      ? { ...edge, selected: true }
+      : edge));
   }, [canvas.id, canvas.revision, canvas.nodes, canvas.edges]);
-
-  useEffect(() => {
-    const grew = canvas.nodes.length > previousNodeCount.current;
-    previousNodeCount.current = canvas.nodes.length;
-    if (!grew) return undefined;
-    const frame = window.requestAnimationFrame(() => {
-      void fitView({ padding: 0.18, duration: 220 });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [canvas.nodes.length, fitView]);
 
   useEffect(() => {
     if (!focusNodeId) return;
@@ -144,6 +147,10 @@ function Editor({
       });
     }
   }, [focusNodeId, nodes, setCenter]);
+
+  useEffect(() => {
+    void setViewport(canvas.viewport, { duration: 0 });
+  }, [canvas.id, setViewport]);
 
   function publish(nextNodes: CanvasNode[], nextEdges: CanvasEdge[],
                    recordHistory: boolean, historyBase?: CanvasRecord) {
@@ -222,25 +229,67 @@ function Editor({
   }
 
   function nextNodePosition(side: 'left' | 'right'): Point {
-    if (nodes.length === 0) return visibleCenter();
-    const anchor = side === 'left'
-      ? Math.min(...nodes.map((node) => node.position.x))
-      : Math.max(...nodes.map((node) => node.position.x));
-    return {
-      x: anchor + (side === 'left' ? -300 : 300),
-      y: nodes.reduce((sum, node) => sum + node.position.y, 0) / nodes.length,
-    };
+    const bounds = workspaceRef.current?.getBoundingClientRect();
+    if (!bounds) return visibleCenter();
+    const topLeft = screenToFlowPosition({ x: bounds.left + 20, y: bounds.top + 100 });
+    const bottomRight = screenToFlowPosition({
+      x: bounds.right - 20,
+      y: bounds.bottom - 20,
+    });
+    const width = 320;
+    const height = 190;
+    const x = side === 'left' ? topLeft.x : bottomRight.x - width;
+    const candidates: Point[] = [];
+    for (let y = topLeft.y; y <= bottomRight.y - height; y += height + 24) {
+      candidates.push({ x, y });
+    }
+    const overlaps = (candidate: Point, node: CanvasNode) =>
+      candidate.x < node.position.x + width && candidate.x + width > node.position.x &&
+      candidate.y < node.position.y + height && candidate.y + height > node.position.y;
+    return candidates.find((candidate) => !nodes.some((node) => overlaps(candidate, node)))
+      ?? { x, y: topLeft.y + (nodes.length % 3) * 32 };
+  }
+
+  function openPaneCreateMenu(event: {
+    preventDefault: () => void;
+    clientX: number;
+    clientY: number;
+  }) {
+    event.preventDefault();
+    const bounds = workspaceRef.current?.getBoundingClientRect();
+    const x = Math.max(10, Math.min(
+      (bounds?.width ?? window.innerWidth) - 310,
+      event.clientX - (bounds?.left ?? 0),
+    ));
+    const y = Math.max(56, Math.min(
+      (bounds?.height ?? window.innerHeight) - 210,
+      event.clientY - (bounds?.top ?? 0),
+    ));
+    setPaneCreate({
+      screen: { x, y },
+      flow: screenToFlowPosition({ x: event.clientX, y: event.clientY }),
+    });
   }
 
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
     const command = event.metaKey || event.ctrlKey;
     const target = event.target as HTMLElement;
     const editing = target.matches('input, textarea, select, [contenteditable="true"]');
-    if (!editing && (event.key === 'Backspace' || event.key === 'Delete') && selectedIds.length) {
-      onDeleteSelection(selectedIds);
+    if (event.key === 'Escape' && shortcutOpen) {
+      setShortcutOpen(false);
+      event.preventDefault();
+    } else if (!editing && command && event.key.toLowerCase() === 'z') {
+      if (event.shiftKey) onRedo();
+      else onUndo();
+      event.preventDefault();
+    } else if (!editing && (event.key === 'Backspace' || event.key === 'Delete') &&
+        (selectedIds.length || selectedEdgeIds.length)) {
+      onDeleteSelection(selectedIds, selectedEdgeIds);
       onSelectNode(null);
       selectedIdsRef.current = [];
+      selectedEdgeIdsRef.current = [];
       setSelectedIds([]);
+      setSelectedEdgeIds([]);
       event.preventDefault();
     } else if (command && event.key.toLowerCase() === 'c' && selectedIds.length) {
       clipboard.current = exportWorkflow(canvas, selectedIds);
@@ -270,12 +319,15 @@ function Editor({
             onClick={() => onDuplicateSelection(selectedIds, false)}>复制选择</button>
           <button type="button" disabled={!selectedIds.length}
             onClick={() => onDuplicateSelection(selectedIds, true)}>复制并保留输入</button>
-          <button className="danger" type="button" disabled={!selectedIds.length}
+          <button className="danger" type="button"
+            disabled={!selectedIds.length && !selectedEdgeIds.length}
             onClick={() => {
-              onDeleteSelection(selectedIds);
+              onDeleteSelection(selectedIds, selectedEdgeIds);
               onSelectNode(null);
               selectedIdsRef.current = [];
+              selectedEdgeIdsRef.current = [];
               setSelectedIds([]);
+              setSelectedEdgeIds([]);
             }}>删除选择</button>
           <button type="button" onClick={() => {
             onAutoLayout();
@@ -283,6 +335,7 @@ function Editor({
           }}>自动布局</button>
           <button type="button" onClick={onUndo} disabled={!canUndo}>撤销</button>
           <button type="button" onClick={onRedo} disabled={!canRedo}>重做</button>
+          <button type="button" onClick={() => setShortcutOpen(true)}>快捷键</button>
           <WorkflowTransfer
             canvas={canvas}
             selectedIds={selectedIds}
@@ -296,6 +349,26 @@ function Editor({
         </div>
       </div>
       {connectionError && <p className="connection-error" role="alert">{connectionError}</p>}
+      {shortcutOpen && (
+        <div className="dialog-backdrop" role="presentation" onMouseDown={() => setShortcutOpen(false)}>
+          <section className="shortcut-dialog" role="dialog" aria-modal="true"
+            aria-labelledby="canvas-shortcut-title" onMouseDown={(event) => event.stopPropagation()}>
+            <header>
+              <div><span>CANVAS</span><h2 id="canvas-shortcut-title">画布快捷键</h2></div>
+              <button type="button" onClick={() => setShortcutOpen(false)}>关闭</button>
+            </header>
+            <dl>
+              <div><dt><kbd>双击</kbd></dt><dd>双击空白处打开节点菜单</dd></div>
+              <div><dt><kbd>右键</kbd></dt><dd>右键空白处打开节点菜单</dd></div>
+              <div><dt><kbd>拖动空白</kbd></dt><dd>框选多个节点</dd></div>
+              <div><dt><kbd>⌘/Ctrl C</kbd> <kbd>⌘/Ctrl V</kbd></dt><dd>复制、粘贴选择</dd></div>
+              <div><dt><kbd>Alt D</kbd></dt><dd>复制选择；同时按 Shift 保留输入连线</dd></div>
+              <div><dt><kbd>⌘/Ctrl Z</kbd></dt><dd>撤销；同时按 Shift 重做</dd></div>
+              <div><dt><kbd>Delete</kbd></dt><dd>删除选中节点或连线</dd></div>
+            </dl>
+          </section>
+        </div>
+      )}
       <AssetImporter
         projectId={canvas.project_id}
         upload={onImportAsset}
@@ -306,6 +379,11 @@ function Editor({
           publish(next, edges, true);
         }}
       />
+      {paneCreate && <PaneCreateMenu
+        position={paneCreate.screen}
+        onCreate={(type) => onAddNode(type, paneCreate.flow)}
+        onClose={() => setPaneCreate(null)}
+      />}
       <GenerationRuntimeContext.Provider value={{
         onRun: onRunGeneration,
         statusByNode: runStatusByNode,
@@ -317,21 +395,43 @@ function Editor({
           onNodesChange={handleNodesChange}
           onEdgesChange={handleEdgesChange}
           onConnect={handleConnect}
+          onMoveEnd={(_event, viewport) => {
+            if (viewport.x === canvas.viewport.x &&
+                viewport.y === canvas.viewport.y &&
+                viewport.zoom === canvas.viewport.zoom) return;
+            onChange({ ...canvas, viewport }, { recordHistory: false });
+          }}
+          onDoubleClick={(event) => {
+            if ((event.target as Element).classList.contains('react-flow__pane')) {
+              openPaneCreateMenu(event);
+            }
+          }}
+          onPaneContextMenu={openPaneCreateMenu}
           isValidConnection={(connection) => verdict(connection).ok}
           onNodeClick={(_event, node) => onSelectNode(node.id)}
-          onSelectionChange={({ nodes: selection }) => {
+          onSelectionChange={({ nodes: selection, edges: edgeSelection }) => {
             const next = selection.map((node) => node.id);
+            const nextEdges = edgeSelection.map((edge) => edge.id);
             selectedIdsRef.current = next;
+            selectedEdgeIdsRef.current = nextEdges;
+            onSelectNodes(next);
             setSelectedIds((current) =>
               current.length === next.length && current.every(
                 (id, index) => id === next[index]) ? current : next);
+            setSelectedEdgeIds((current) =>
+              current.length === nextEdges.length && current.every(
+                (id, index) => id === nextEdges[index]) ? current : nextEdges);
           }}
-          onPaneClick={() => onSelectNode(null)}
+          onPaneClick={() => {
+            setPaneCreate(null);
+            onSelectNode(null);
+          }}
           selectionOnDrag
           multiSelectionKeyCode={["Meta", "Control"]}
-          fitView
           minZoom={0.2}
           maxZoom={2}
+          defaultViewport={canvas.viewport}
+          zoomOnDoubleClick={false}
           deleteKeyCode={null}
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#9baab3" />

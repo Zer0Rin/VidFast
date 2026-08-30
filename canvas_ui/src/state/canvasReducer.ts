@@ -29,6 +29,7 @@ export type CanvasAction =
   | { type: 'add-node'; node: CanvasNode }
   | { type: 'delete-node'; nodeId: string }
   | { type: 'delete-nodes'; nodeIds: string[] }
+  | { type: 'delete-selection'; nodeIds: string[]; edgeIds: string[] }
   | { type: 'copy-node'; nodeId: string; newNodeId: string; offset?: Point }
   | { type: 'duplicate-selection'; ids: string[]; keepIncoming: boolean;
       offset: Point }
@@ -196,6 +197,22 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
         nodes: state.present.nodes.filter((node) => !nodeIds.has(node.id)),
         edges: state.present.edges.filter((edge) =>
           !nodeIds.has(edge.source) && !nodeIds.has(edge.target)),
+      });
+    }
+    case 'delete-selection': {
+      const nodeIds = new Set(action.nodeIds);
+      const edgeIds = new Set(action.edgeIds);
+      const removesNode = state.present.nodes.some((node) => nodeIds.has(node.id));
+      const removesEdge = state.present.edges.some((edge) =>
+        edgeIds.has(edge.id) || nodeIds.has(edge.source) || nodeIds.has(edge.target));
+      if (!removesNode && !removesEdge) return state;
+      return checkpoint(state, {
+        ...state.present,
+        nodes: state.present.nodes.filter((node) => !nodeIds.has(node.id)),
+        edges: state.present.edges.filter((edge) =>
+          !edgeIds.has(edge.id) &&
+          !nodeIds.has(edge.source) &&
+          !nodeIds.has(edge.target)),
       });
     }
     case 'copy-node': {
