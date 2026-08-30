@@ -894,6 +894,12 @@ export function App() {
                 onRedo={() => dispatch({ type: 'redo' })}
                 canUndo={canvasState.past.length > 0}
                 canRedo={canvasState.future.length > 0}
+                onDeleteSelection={(ids) => {
+                  dispatch({ type: 'delete-nodes', nodeIds: ids });
+                  if (selectedNodeId && ids.includes(selectedNodeId)) {
+                    setSelectedNodeId(null);
+                  }
+                }}
                 onAddNode={addNode}
                 onDuplicateSelection={(ids, keepIncoming) => dispatch({
                   type: 'duplicate-selection', ids, keepIncoming,

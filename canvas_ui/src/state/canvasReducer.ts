@@ -28,6 +28,7 @@ export type CanvasAction =
   | { type: 'update-node-data'; nodeId: string; data: Record<string, unknown> }
   | { type: 'add-node'; node: CanvasNode }
   | { type: 'delete-node'; nodeId: string }
+  | { type: 'delete-nodes'; nodeIds: string[] }
   | { type: 'copy-node'; nodeId: string; newNodeId: string; offset?: Point }
   | { type: 'duplicate-selection'; ids: string[]; keepIncoming: boolean;
       offset: Point }
@@ -183,15 +184,18 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
         ...state.present,
         nodes: [...state.present.nodes, action.node],
       });
-    case 'delete-node': {
-      if (!state.present.nodes.some((node) => node.id === action.nodeId)) {
+    case 'delete-node':
+    case 'delete-nodes': {
+      const nodeIds = new Set(action.type === 'delete-node'
+        ? [action.nodeId] : action.nodeIds);
+      if (!state.present.nodes.some((node) => nodeIds.has(node.id))) {
         return state;
       }
       return checkpoint(state, {
         ...state.present,
-        nodes: state.present.nodes.filter((node) => node.id !== action.nodeId),
+        nodes: state.present.nodes.filter((node) => !nodeIds.has(node.id)),
         edges: state.present.edges.filter((edge) =>
-          edge.source !== action.nodeId && edge.target !== action.nodeId),
+          !nodeIds.has(edge.source) && !nodeIds.has(edge.target)),
       });
     }
     case 'copy-node': {

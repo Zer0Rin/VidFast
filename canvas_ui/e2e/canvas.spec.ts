@@ -4,13 +4,28 @@ import { readFileSync } from 'node:fs';
 async function connect(page: Page, source: Locator, target: Locator) {
   await expect(source).toBeVisible();
   await expect(target).toBeVisible();
-  const from = await source.boundingBox();
-  const to = await target.boundingBox();
-  if (!from || !to) throw new Error('React Flow handle has no bounding box');
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
-  await page.mouse.up();
+  const sourceId = await source.evaluate(
+    (element) => element.closest('.react-flow__node')?.getAttribute('data-id'));
+  const targetId = await target.evaluate(
+    (element) => element.closest('.react-flow__node')?.getAttribute('data-id'));
+  if (!sourceId || !targetId) throw new Error('React Flow handle has no node id');
+  const expectedEdge = page.getByRole(
+    'group', { name: `Edge from ${sourceId} to ${targetId}` });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const from = await source.boundingBox();
+    const to = await target.boundingBox();
+    if (!from || !to) throw new Error('React Flow handle has no bounding box');
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+    await page.mouse.up();
+    try {
+      await expect(expectedEdge).toBeVisible({ timeout: 1_500 });
+      return;
+    } catch (error) {
+      if (attempt === 1) throw error;
+    }
+  }
 }
 
 async function confirmAndObserveTask(page: Page, expectedResultCount: number) {
@@ -48,6 +63,15 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
   await page.getByLabel('画布标题').fill('浏览器验收画布');
   await page.getByRole('button', { name: '新建普通画布' }).click();
   await expect(page.locator('.flow-toolbar').getByText('浏览器验收画布')).toBeVisible();
+
+  await page.setViewportSize({ width: 790, height: 755 });
+  await page.getByLabel('新增节点').selectOption('prompt');
+  await page.locator('.react-flow__node-prompt').click();
+  await expect(page.locator('.flow-toolbar').getByRole(
+    'button', { name: '删除选择' })).toBeVisible();
+  await page.locator('.flow-toolbar').getByRole('button', { name: '删除选择' }).click();
+  await expect(page.locator('.react-flow__node-prompt')).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   const fixture = readFileSync(new URL('./fixtures/reference.png.b64', import.meta.url), 'utf8').trim();
   await page.getByLabel('导入素材').setInputFiles({

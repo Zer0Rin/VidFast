@@ -26,6 +26,7 @@ from vidfast_probe import (
     ProbeResult,
 )
 from vidfast_video import DEFAULT_BASE_URL, VidFastAPIError, VidFastVideoClient
+from vidfast_comfyui import ComfyUIError
 from vidfast_webui import (
     _build_parser,
     _server_url,
@@ -621,6 +622,17 @@ class WebUIAppTests(unittest.TestCase):
         for secret in ("runtime-secret", "usage-secret", "raw-secret",
                        "request-secret"):
             self.assertNotIn(secret, serialized)
+
+    def test_canvas_call_preserves_comfyui_validation_error(self):
+        def fail():
+            raise ComfyUIError(
+                "invalid_graph", "连接的素材数量与工作流素材输入数量不一致")
+
+        with self.assertRaises(WebUIError) as caught:
+            self.app.canvas_call(fail)
+        self.assertEqual(caught.exception.code, "invalid_graph")
+        self.assertEqual(caught.exception.status, 400)
+        self.assertIn("素材数量", str(caught.exception))
 
 
 class HTTPBootstrapTests(unittest.TestCase):

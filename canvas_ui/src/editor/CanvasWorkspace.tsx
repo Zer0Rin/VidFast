@@ -70,6 +70,7 @@ export interface CanvasWorkspaceProps {
   onRedo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  onDeleteSelection: (ids: string[]) => void;
   onAddNode: (type: NodeType, position: Point) => void;
   onDuplicateSelection: (ids: string[], keepIncoming: boolean) => void;
   onAppendWorkflow: (document: CanvasRecord, offset: Point) => void;
@@ -92,6 +93,7 @@ function Editor({
   onRedo,
   canUndo,
   canRedo,
+  onDeleteSelection,
   onAddNode,
   onDuplicateSelection,
   onAppendWorkflow,
@@ -227,7 +229,14 @@ function Editor({
 
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
     const command = event.metaKey || event.ctrlKey;
-    if (command && event.key.toLowerCase() === 'c' && selectedIds.length) {
+    const target = event.target as HTMLElement;
+    const editing = target.matches('input, textarea, select, [contenteditable="true"]');
+    if (!editing && (event.key === 'Backspace' || event.key === 'Delete') && selectedIds.length) {
+      onDeleteSelection(selectedIds);
+      onSelectNode(null);
+      setSelectedIds([]);
+      event.preventDefault();
+    } else if (command && event.key.toLowerCase() === 'c' && selectedIds.length) {
       clipboard.current = exportWorkflow(canvas, selectedIds);
       event.preventDefault();
     } else if (command && event.key.toLowerCase() === 'v' && clipboard.current) {
@@ -255,6 +264,12 @@ function Editor({
             onClick={() => onDuplicateSelection(selectedIds, false)}>复制选择</button>
           <button type="button" disabled={!selectedIds.length}
             onClick={() => onDuplicateSelection(selectedIds, true)}>复制并保留输入</button>
+          <button className="danger" type="button" disabled={!selectedIds.length}
+            onClick={() => {
+              onDeleteSelection(selectedIds);
+              onSelectNode(null);
+              setSelectedIds([]);
+            }}>删除选择</button>
           <button type="button" onClick={() => {
             onAutoLayout();
             window.requestAnimationFrame(() => void fitView({ padding: 0.18, duration: 220 }));
@@ -309,7 +324,7 @@ function Editor({
           fitView
           minZoom={0.2}
           maxZoom={2}
-          deleteKeyCode={['Backspace', 'Delete']}
+          deleteKeyCode={null}
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#9baab3" />
           <Controls showInteractive={false} position="bottom-left" />

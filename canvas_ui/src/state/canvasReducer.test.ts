@@ -57,6 +57,15 @@ describe('canvasReducer', () => {
     expect(state.present?.edges).toEqual([]);
   });
 
+  it('deletes a selection atomically and restores it with one undo', () => {
+    let state = canvasReducer(initialCanvasState, { type: 'load', canvas: record() });
+    state = canvasReducer(state, { type: 'delete-nodes', nodeIds: ['prompt1', 'gen1'] });
+    expect(state.present?.nodes.map((node) => node.id)).toEqual(['result1']);
+    expect(state.present?.edges).toEqual([]);
+    state = canvasReducer(state, { type: 'undo' });
+    expect(state.present).toEqual(record());
+  });
+
   it('copies generation nodes without paid run state and rejects result copies', () => {
     let state = canvasReducer(initialCanvasState, { type: 'load', canvas: record() });
     state = canvasReducer(state, {

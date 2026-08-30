@@ -443,7 +443,8 @@ class WebUIApp:
         try:
             return function(*args, **kwargs)
         except (CanvasStoreError, CanvasAssetError, CanvasServiceError,
-                CodexMailboxError) as error:
+                CodexMailboxError, ComfyUIError,
+                WorkflowPackageError) as error:
             raise self._canvas_error(error) from error
 
     def canvas_bootstrap(self, include_private=False):
