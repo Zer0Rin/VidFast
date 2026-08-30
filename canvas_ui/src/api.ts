@@ -9,6 +9,9 @@ import type {
   CodexRequest,
   CodexRequestMode,
   ComfyWorkflowSummary,
+  NativeLLMConfigInput,
+  NativeLLMProvider,
+  NativeLLMRunResult,
   PendingResult,
   PreparedRun,
   Project,
@@ -330,6 +333,24 @@ export class CanvasApi {
   async configureComfyUI(baseUrls: string[]): Promise<{ base_urls: string[] }> {
     return this.json<{ base_urls: string[] }>(
       '/api/canvas/comfyui/config', 'PUT', { base_urls: baseUrls });
+  }
+
+  async configureNativeLLM(
+    config: NativeLLMConfigInput,
+  ): Promise<NativeLLMProvider> {
+    return this.json<NativeLLMProvider>(
+      '/api/canvas/llm/config', 'PUT', config);
+  }
+
+  async runNativeLLM(
+    canvasId: string,
+    nodeId?: string,
+  ): Promise<NativeLLMRunResult> {
+    return this.json<NativeLLMRunResult>(
+      '/api/canvas/llm/run', 'POST', {
+        canvas_id: canvasId,
+        ...(nodeId === undefined ? {} : { node_id: nodeId }),
+      });
   }
 
   async exportWorkflowPackage(

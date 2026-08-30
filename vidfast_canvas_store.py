@@ -19,7 +19,9 @@ SCHEMA_VERSION = 2
 LEGACY_SCHEMA_VERSION = 1
 CANVAS_KINDS = {"classic", "smart"}
 CODEX_BINDING_STATUSES = {"unbound", "prompt_ready", "handed_off"}
-COMPOSER_MODES = {"codex_llm", "codex_image", "vidfast_video", "comfyui"}
+COMPOSER_MODES = {
+    "codex_llm", "codex_image", "vidfast_llm", "vidfast_video", "comfyui",
+}
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 MODEL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 NODE_TYPES = {
@@ -31,6 +33,7 @@ NODE_DATA_FIELDS = {
     "prompt": {"text"},
     "llm": {
         "prompt", "system_prompt", "model", "parameters", "run_id", "status",
+        "output_text",
     },
     "image_generation": {
         "prompt", "model", "parameters", "run_id", "status",
@@ -615,7 +618,8 @@ class CanvasStore:
                 safe["text"] = sanitize_text(data["text"], 8192)
         elif node_type in {"llm", "image_generation"}:
             for key, maximum in (("prompt", 32768), ("system_prompt", 16384),
-                                 ("model", 128), ("status", 64)):
+                                 ("model", 128), ("status", 64),
+                                 ("output_text", 65536)):
                 if key in data:
                     if not isinstance(data[key], str):
                         raise CanvasStoreError(
@@ -695,7 +699,8 @@ class CanvasStore:
                     raise CanvasStoreError("invalid_canvas", "结果完成时间无效")
                 safe["completed_at"] = value
             if "source" in data:
-                if data["source"] not in {"codex", "video", "comfyui"}:
+                if data["source"] not in {
+                        "codex", "native_llm", "video", "comfyui"}:
                     raise CanvasStoreError("invalid_canvas", "结果来源无效")
                 safe["source"] = data["source"]
             if "output_kind" in data:
@@ -904,6 +909,8 @@ class CanvasStore:
                 elif copied["type"] in {"llm", "image_generation", "comfyui"}:
                     for key in ("run_id", "status"):
                         copied["data"].pop(key, None)
+                    if copied["type"] == "llm":
+                        copied["data"].pop("output_text", None)
                 nodes.append(copied)
                 kept_ids.add(copied["id"])
             edges = [

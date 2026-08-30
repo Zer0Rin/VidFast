@@ -4,7 +4,8 @@ export type NodeType =
 export type AssetKind = 'image' | 'video' | 'audio';
 export type ParameterValue = string | number | boolean;
 export type CanvasKind = 'classic' | 'smart';
-export type ComposerMode = 'codex_llm' | 'codex_image' | 'vidfast_video' | 'comfyui';
+export type ComposerMode =
+  | 'codex_llm' | 'codex_image' | 'vidfast_llm' | 'vidfast_video' | 'comfyui';
 
 export interface Point {
   x: number;
@@ -46,6 +47,7 @@ export interface LlmNodeData extends Record<string, unknown> {
   parameters: Record<string, ParameterValue>;
   run_id?: string;
   status?: string;
+  output_text?: string;
 }
 
 export interface ImageGenerationNodeData extends Record<string, unknown> {
@@ -78,7 +80,7 @@ export interface ResultNodeData extends Record<string, unknown> {
   task_id?: string;
   media_url?: string;
   completed_at: number;
-  source?: 'codex' | 'video' | 'comfyui';
+  source?: 'codex' | 'native_llm' | 'video' | 'comfyui';
   output_kind?: 'text' | 'image' | 'video' | 'audio' | 'mixed';
   text?: string;
   asset_ids?: string[];
@@ -240,6 +242,31 @@ export interface ComfyWorkflowSummary {
   parameters: ComfyWorkflowParameter[];
 }
 
+export interface NativeLLMProvider {
+  name: string;
+  base_url: string;
+  models: string[];
+  default_model: string;
+  configured: boolean;
+}
+
+export interface NativeLLMConfigInput {
+  name: string;
+  base_url: string;
+  models: string[];
+  default_model: string;
+  api_key: string;
+}
+
+export interface NativeLLMRunResult {
+  run_id: string;
+  result_node_id: string;
+  text: string;
+  model: string;
+  usage: Record<string, unknown> | null;
+  canvas: CanvasRecord;
+}
+
 export interface RunSnapshotAsset {
   field_id: string;
   asset_id: string;
@@ -315,6 +342,7 @@ export interface CanvasBootstrap {
   jobs?: PublicJob[];
   comfyui_workflows?: ComfyWorkflowSummary[];
   comfyui_config?: { base_urls: string[] };
+  llm_provider?: NativeLLMProvider;
   warning?: string | null;
 }
 

@@ -197,6 +197,12 @@ button { cursor: pointer; }
 .smart-composer select { min-height: 36px; padding: 0 9px; }
 .smart-composer textarea { min-height: 150px; resize: vertical; padding: 10px; font-size: 11px; line-height: 1.55; }
 .smart-composer > small { display: block; margin-top: 6px; color: var(--blue); font-size: 8px; line-height: 1.45; }
+.smart-llm-parameters { display: grid; gap: 9px; margin-top: 12px; padding: 12px; border: 1px solid #c7d5dc; border-radius: 9px; background: #eef3f5; }
+.smart-llm-parameters label { display: grid; gap: 5px; color: var(--muted); font-size: 8px; }
+.smart-llm-parameters textarea { min-height: 70px; }
+.smart-llm-parameters input { width: 100%; min-height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: white; }
+.smart-llm-parameters button { min-height: 34px; border: 0; border-radius: 7px; background: var(--blue); color: white; font-size: 9px; font-weight: 700; }
+.smart-llm-parameters p { margin: 0; color: var(--muted); font-size: 8px; line-height: 1.5; }
 .smart-composer fieldset { margin: 20px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .smart-composer legend { padding: 0 5px; color: var(--muted); font-size: 8px; }
 .smart-composer fieldset > label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 6px 0; font-size: 9px; }
@@ -244,6 +250,17 @@ button { cursor: pointer; }
 .result-image { display: block; width: 100%; max-height: 180px; border-radius: 6px; object-fit: contain; background: #e4e9ec; }
 .result-text { max-height: 170px; margin: 0; overflow: auto; color: #354754; font-size: 10px; line-height: 1.55; white-space: pre-wrap; }
 .unsafe-result { margin: 0; color: #9a4141; font-size: 10px; }
+
+.native-llm-panel { margin: 16px -4px 0; border: 1px solid #c7d5dc; border-radius: 10px; background: #fbfcfd; }
+.native-llm-panel summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 13px; cursor: pointer; color: var(--blue); font-size: 10px; font-weight: 700; }
+.native-llm-panel summary small { color: var(--muted); font-size: 8px; font-weight: 500; }
+.native-llm-panel form { display: grid; gap: 9px; padding: 0 13px 13px; }
+.native-llm-panel form > p { margin: 0; color: var(--muted); font-size: 8px; line-height: 1.5; }
+.native-llm-panel label { display: grid; gap: 4px; color: var(--muted); font-size: 8px; }
+.native-llm-panel input, .native-llm-panel textarea, .native-llm-panel select { width: 100%; min-height: 31px; padding: 6px 7px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); font-size: 9px; }
+.native-llm-panel button { min-height: 31px; border: 1px solid var(--blue); border-radius: 6px; background: var(--blue); color: white; font-size: 8px; font-weight: 700; }
+.native-llm-panel [role="status"] { color: #39745c; }
+.native-llm-panel [role="alert"] { color: #9a4141; }
 
 .codex-handoff { margin: 16px -4px 20px; padding: 14px; border: 1px solid #c7d5dc; border-radius: 10px; background: linear-gradient(145deg, #fbfcfd, #eef3f5); }
 .codex-handoff > span { color: var(--blue); font: 700 8px/1 "SFMono-Regular", monospace; letter-spacing: .1em; }

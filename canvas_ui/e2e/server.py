@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from vidfast_webui import WebUIApp, create_server  # noqa: E402
+from vidfast_native_llm import NativeLLMService  # noqa: E402
 
 
 class FakeComfyHandler(BaseHTTPRequestHandler):
@@ -45,6 +46,28 @@ class FakeComfyHandler(BaseHTTPRequestHandler):
             payload = json.dumps({"prompt_id": "comfy-e2e-1"}).encode()
             self._send(200, payload, "application/json")
             return
+        if self.path == "/v1/chat/completions":
+            payload = json.loads(body)
+            calls = getattr(self.server, "llm_payloads", [])  # type: ignore[attr-defined]
+            calls.append(payload)
+            self.server.llm_payloads = calls  # type: ignore[attr-defined]
+            user = payload.get("messages", [{}])[-1].get("content", "")
+            if isinstance(user, list):
+                prompt = next((part.get("text", "") for part in user
+                               if isinstance(part, dict) and part.get("type") == "text"), "")
+                image_count = sum(1 for part in user
+                                  if isinstance(part, dict) and part.get("type") == "image_url")
+            else:
+                prompt = str(user)
+                image_count = 0
+            response = json.dumps({
+                "choices": [{"message": {
+                    "content": f"原生 LLM 回复：{prompt}（图片 {image_count} 张）",
+                }}],
+                "usage": {"total_tokens": 16},
+            }, ensure_ascii=False).encode()
+            self._send(200, response, "application/json")
+            return
         self._send(404, b"{}", "application/json")
 
     def do_GET(self):
@@ -52,6 +75,7 @@ class FakeComfyHandler(BaseHTTPRequestHandler):
             payload = json.dumps({
                 "upload_seen": getattr(self.server, "upload_seen", False),
                 "prompt_payload": getattr(self.server, "prompt_payload", None),
+                "llm_payloads": getattr(self.server, "llm_payloads", []),
             }).encode()
             self._send(200, payload, "application/json")
             return
@@ -188,6 +212,13 @@ def main():
         client_factory=lambda **_kwargs: FakeClient(gate),
         thread_factory=lambda target, daemon=True: GatedThread(
             gate, target, daemon),
+    )
+    llm_secret = {"value": ""}
+    app.native_llm_service = NativeLLMService(
+        Path(temporary.name) / "output" / "canvas" / "llm",
+        app.canvas_store, app.canvas_asset_store,
+        key_loader=lambda: llm_secret["value"],
+        key_saver=lambda value: llm_secret.update(value=value),
     )
     app.comfyui_service.configure(["http://127.0.0.1:18766"])
     server = create_server("127.0.0.1", 18765, app)

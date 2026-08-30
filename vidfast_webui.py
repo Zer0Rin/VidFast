@@ -59,6 +59,7 @@ from vidfast_canvas_service import CanvasRunService, CanvasServiceError
 from vidfast_canvas_graph import CanvasGraphService
 from vidfast_codex_mailbox import CodexMailbox, CodexMailboxError
 from vidfast_comfyui import ComfyUIError, ComfyUIService
+from vidfast_native_llm import NativeLLMError, NativeLLMService
 from vidfast_workflow_package import (
     MAX_PACKAGE_BYTES,
     WorkflowPackageError,
@@ -395,6 +396,9 @@ class WebUIApp:
             self.comfyui_service = comfyui_service or ComfyUIService(
                 canvas_root, self.canvas_store, self.canvas_asset_store,
                 self.history)
+            self.native_llm_service = NativeLLMService(
+                canvas_root / "llm", self.canvas_store,
+                self.canvas_asset_store)
             self.workflow_packages = WorkflowPackageService(
                 self.canvas_store, self.canvas_asset_store)
         except Exception:
@@ -431,7 +435,7 @@ class WebUIApp:
             return WebUIError(error.code, str(error), error.status, details)
         if isinstance(error, (CanvasAssetError, CanvasServiceError,
                               CodexMailboxError, ComfyUIError,
-                              WorkflowPackageError)):
+                              NativeLLMError, WorkflowPackageError)):
             details = None
             latest = getattr(error, "latest", None)
             if latest is not None:
@@ -444,7 +448,7 @@ class WebUIApp:
             return function(*args, **kwargs)
         except (CanvasStoreError, CanvasAssetError, CanvasServiceError,
                 CodexMailboxError, ComfyUIError,
-                WorkflowPackageError) as error:
+                NativeLLMError, WorkflowPackageError) as error:
             raise self._canvas_error(error) from error
 
     def canvas_bootstrap(self, include_private=False):
@@ -468,6 +472,8 @@ class WebUIApp:
                     self.comfyui_service.list_workflows),
                 "comfyui_config": self.canvas_call(
                     self.comfyui_service.get_config),
+                "llm_provider": self.canvas_call(
+                    self.native_llm_service.public_config),
                 "warning": self.history_warning,
             })
         return result
@@ -1912,6 +1918,14 @@ def _handler_for(app):
                     payload["token"], payload["snapshot"],
                     app.session_token))
                 return True
+            if path == "/api/canvas/llm/run":
+                payload = self._json_object(maximum=128 * 1024)
+                if set(payload) - {"canvas_id", "node_id"} or "canvas_id" not in payload:
+                    raise WebUIError("validation_error", "原生 LLM 运行字段无效")
+                self._send_json(200, app.canvas_call(
+                    app.native_llm_service.run,
+                    payload["canvas_id"], payload.get("node_id")))
+                return True
             match = re.fullmatch(
                 r"/api/canvas/projects/([^/]+)/(trash|restore)", path)
             if match:
@@ -2026,6 +2040,11 @@ def _handler_for(app):
                     raise WebUIError("validation_error", "ComfyUI 配置字段无效")
                 self._send_json(200, app.canvas_call(
                     app.comfyui_service.configure, payload["base_urls"]))
+                return True
+            if path == "/api/canvas/llm/config":
+                payload = self._json_object(maximum=128 * 1024)
+                self._send_json(200, app.canvas_call(
+                    app.native_llm_service.configure, payload))
                 return True
             match = re.fullmatch(r"/api/canvas/projects/([^/]+)", path)
             if match:

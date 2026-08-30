@@ -2,7 +2,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import registry from '../../../model_registry.json';
-import type { ComfyUINode, ModelDefinition, VideoGenerationNode } from '../types';
+import type {
+  ComfyUINode, ImageGenerationNode, ModelDefinition, VideoGenerationNode,
+} from '../types';
 import { NodeInspector } from './NodeInspector';
 
 const registeredModels = registry.models as unknown as ModelDefinition[];
@@ -112,5 +114,26 @@ describe('NodeInspector', () => {
     expect(update).toHaveBeenCalledWith('comfy-1', {
       workflow_id: 'upscale', parameters: { '4_steps': 20, '5_tiled': false },
     });
+  });
+
+  it('keeps Codex image model preference separate from native LLM models', () => {
+    const node: ImageGenerationNode = {
+      id: 'image-1', type: 'image_generation', position: { x: 0, y: 0 },
+      data: { prompt: '', parameters: {} },
+    };
+    render(<NodeInspector
+      node={node}
+      models={registeredModels}
+      llmProvider={{
+        name: 'LLM', base_url: 'https://llm.example/v1', models: ['chat-only'],
+        default_model: 'chat-only', configured: true,
+      }}
+      onUpdateNodeData={vi.fn()}
+      onCopy={vi.fn()}
+      onDelete={vi.fn()}
+    />);
+
+    expect(screen.getByRole('textbox', { name: '模型偏好' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'chat-only' })).not.toBeInTheDocument();
   });
 });

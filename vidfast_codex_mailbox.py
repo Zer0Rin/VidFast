@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 
 from vidfast_canvas_assets import CanvasAssetError, MAX_IMPORT_BYTES
+from vidfast_canvas_layout import result_position
 from vidfast_canvas_store import CanvasStoreError, ID_RE
 from vidfast_safety import sanitize_text
 
@@ -502,10 +503,9 @@ class CodexMailbox:
         result = {
             "id": result_id,
             "type": "result",
-            "position": {
-                "x": source["position"]["x"] + 320 if source else 80,
-                "y": source["position"]["y"] if source else 80,
-            },
+            "position": (result_position(canvas["nodes"], source["position"])
+                         if source else result_position(canvas["nodes"],
+                                                        {"x": -240, "y": 80})),
             "data": {
                 "run_id": request["run_id"],
                 "source": "codex",

@@ -13,6 +13,7 @@ import time
 import uuid
 
 from vidfast_canvas_assets import CanvasAssetError
+from vidfast_canvas_layout import result_position
 from vidfast_canvas_store import CanvasStoreError, ID_RE
 from vidfast_registry import DEFAULT_REGISTRY, RegistryError
 
@@ -538,10 +539,7 @@ class CanvasRunService:
         if any(edge["id"] == edge_id for edge in canvas["edges"]):
             raise CanvasServiceError("result_id_conflict", "结果连线 ID 冲突", 409)
         if position is None:
-            position = {
-                "x": generation["position"]["x"] + 360,
-                "y": generation["position"]["y"],
-            }
+            position = result_position(canvas["nodes"], generation["position"])
         if (not isinstance(position, dict) or
                 any(isinstance(position.get(key), bool) or
                     not isinstance(position.get(key), (int, float)) or

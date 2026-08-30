@@ -150,6 +150,11 @@ export function validateConnection(
         ? { ok: true }
         : { ok: false, message: '参考图输入只接受图片输出' };
     }
+    if (target.type === 'llm' && connection.targetHandle === 'reference_image') {
+      return kind === 'image'
+        ? { ok: true }
+        : { ok: false, message: 'LLM 参考图输入只接受图片素材' };
+    }
     return { ok: false, message: '目标端口不受支持' };
   }
   if (target.type === 'comfyui' || target.type === 'loop') {

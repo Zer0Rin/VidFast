@@ -5,6 +5,7 @@ import type {
   ComfyWorkflowSummary,
   ModelDefinition,
   ModelParameter,
+  NativeLLMProvider,
   ParameterValue,
   VideoGenerationNode,
 } from '../types';
@@ -14,6 +15,7 @@ interface NodeInspectorProps {
   models: ModelDefinition[];
   comfyWorkflows?: ComfyWorkflowSummary[];
   comfyBaseUrls?: string[];
+  llmProvider?: NativeLLMProvider;
   onImportComfyWorkflow?: (file: File) => Promise<ComfyWorkflowSummary>;
   onConfigureComfyUI?: (baseUrls: string[]) => Promise<string[]>;
   onUpdateNodeData: (nodeId: string, data: Record<string, unknown>) => void;
@@ -131,6 +133,7 @@ export function NodeInspector({
   models,
   comfyWorkflows = [],
   comfyBaseUrls = ['http://127.0.0.1:8188'],
+  llmProvider,
   onImportComfyWorkflow,
   onConfigureComfyUI,
   onUpdateNodeData,
@@ -172,22 +175,46 @@ export function NodeInspector({
             />
           </label>
           <label>模型偏好
-            <input
-              value={node.data.model ?? ''}
-              placeholder="留空，由 Codex 选择"
-              onChange={(event) => update({ model: event.target.value })}
-            />
+            {node.type === 'llm' ? (
+              <select value={node.data.model ?? ''}
+                onChange={(event) => update({ model: event.target.value })}>
+                <option value="">默认 · {llmProvider?.default_model || '未配置'}</option>
+                {(llmProvider?.models ?? []).map((model) => (
+                  <option key={model} value={model}>{model}</option>
+                ))}
+              </select>
+            ) : (
+              <input value={node.data.model ?? ''}
+                placeholder="留空，由 Codex 选择"
+                onChange={(event) => update({ model: event.target.value })} />
+            )}
           </label>
           {node.type === 'llm' && (
-            <label>系统要求
-              <textarea
-                value={node.data.system_prompt ?? ''}
-                onChange={(event) => update({ system_prompt: event.target.value })}
-                rows={4}
-              />
-            </label>
+            <>
+              <label>系统要求
+                <textarea
+                  value={node.data.system_prompt ?? ''}
+                  onChange={(event) => update({ system_prompt: event.target.value })}
+                  rows={4}
+                />
+              </label>
+              <label>温度
+                <input type="number" min={0} max={2} step={0.1}
+                  value={Number(node.data.parameters.temperature ?? 0.7)}
+                  onChange={(event) => update({ parameters: {
+                    ...node.data.parameters, temperature: Number(event.target.value),
+                  } })} />
+              </label>
+              {node.data.output_text && (
+                <label>最近一次输出
+                  <textarea value={node.data.output_text} readOnly rows={7} />
+                </label>
+              )}
+            </>
           )}
-          <p>运行时只创建本地 Codex 待办；请使用上方“交给 Codex”。</p>
+          <p>{node.type === 'llm'
+            ? '点击节点上的“运行 LLM”可直接调用已配置平台；上方仍可交给 Codex。'
+            : '生图节点当前通过上方 Codex 待办运行。'}</p>
         </>
       )}
       {node.type === 'comfyui' && (

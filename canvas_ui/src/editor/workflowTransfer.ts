@@ -13,7 +13,9 @@ export interface WorkflowFile {
 const NODE_FIELDS: Record<NodeType, Set<string>> = {
   asset: new Set(['asset_id', 'display_name', 'kind']),
   prompt: new Set(['text']),
-  llm: new Set(['prompt', 'system_prompt', 'model', 'parameters', 'run_id', 'status']),
+  llm: new Set([
+    'prompt', 'system_prompt', 'model', 'parameters', 'run_id', 'status', 'output_text',
+  ]),
   image_generation: new Set(['prompt', 'model', 'parameters', 'run_id', 'status']),
   video_generation: new Set([
     'model_id', 'parameters', 'save_name', 'run_id', 'task_id', 'status',

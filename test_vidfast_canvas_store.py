@@ -147,6 +147,26 @@ class CanvasStoreTests(unittest.TestCase):
                 classic["id"], 0, dict(EMPTY_DOCUMENT, composer=composer))
         self.assertEqual(caught.exception.code, "invalid_canvas")
 
+    def test_native_llm_composer_and_result_source_round_trip(self):
+        smart = self.store.create_canvas("default", "原生 LLM", "smart")
+        document = dict(EMPTY_DOCUMENT, composer={
+            "mode": "vidfast_llm",
+            "prompt": "整理镜头",
+            "parameters": {"model": "demo-chat", "temperature": 0.4},
+            "selected_asset_ids": [],
+        }, nodes=[{
+            "id": "result-1", "type": "result", "position": {"x": 0, "y": 0},
+            "data": {
+                "run_id": "run-1", "completed_at": 1000,
+                "source": "native_llm", "output_kind": "text", "text": "结果",
+            },
+        }])
+
+        saved = self.store.save_canvas(smart["id"], 0, document)
+
+        self.assertEqual(saved["composer"]["mode"], "vidfast_llm")
+        self.assertEqual(saved["nodes"][0]["data"]["source"], "native_llm")
+
     def test_asset_kind_round_trips_for_typed_canvas_connections(self):
         canvas = self.store.create_canvas("default", "素材类型")
         saved = self.store.save_canvas(canvas["id"], 0, {

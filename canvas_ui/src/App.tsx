@@ -7,6 +7,7 @@ import { ConfirmRunDialog } from './components/ConfirmRunDialog';
 import { CodexHandoff } from './components/CodexHandoff';
 import { ConflictDialog } from './components/ConflictDialog';
 import { NodeInspector } from './components/NodeInspector';
+import { NativeLLMPanel } from './components/NativeLLMPanel';
 import { ProjectBrowser } from './components/ProjectBrowser';
 import { ProjectHome } from './components/ProjectHome';
 import { RecycleBin } from './components/RecycleBin';
@@ -34,7 +35,12 @@ import type {
   PublicJob,
   Point,
   NodeType,
+  NativeLLMProvider,
 } from './types';
+
+const EMPTY_LLM_PROVIDER: NativeLLMProvider = {
+  name: '原生 LLM', base_url: '', models: [], default_model: '', configured: false,
+};
 
 function documentOf(canvas: CanvasRecord): CanvasDocument {
   return {
@@ -78,6 +84,7 @@ export function App() {
   const [runConfirmation, setRunConfirmation] = useState<RunConfirmation | null>(null);
   const [runSubmitting, setRunSubmitting] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
+  const [nativeLLMRunning, setNativeLLMRunning] = useState<string | null>(null);
   const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
   const [location, setLocation] = useState<AppLocation>({ page: 'projects' });
   const [recycleOpen, setRecycleOpen] = useState(false);
@@ -264,8 +271,11 @@ export function App() {
         statuses[job.node_id] = job.status ?? 'unknown';
       }
     }
+    if (nativeLLMRunning && nativeLLMRunning !== 'composer') {
+      statuses[nativeLLMRunning] = 'running';
+    }
     return statuses;
-  }, [bootstrap?.jobs, canvasState.present?.id]);
+  }, [bootstrap?.jobs, canvasState.present?.id, nativeLLMRunning]);
 
   async function refreshJobs() {
     const api = apiRef.current;
@@ -347,6 +357,33 @@ export function App() {
       setRunConfirmation(confirmation);
     } catch (error) {
       setRunError(error instanceof Error ? error.message : '运行预检失败');
+    }
+  }
+
+  async function runNativeLLM(nodeId?: string) {
+    const api = apiRef.current;
+    const canvas = latestDraftRef.current;
+    if (!api || !canvas) throw new Error('画布服务尚未就绪');
+    const runningKey = nodeId ?? 'composer';
+    if (nativeLLMRunning) throw new Error('已有原生 LLM 正在运行');
+    setNativeLLMRunning(runningKey);
+    setRunError(null);
+    try {
+      await autosaverRef.current?.flush();
+      const current = latestDraftRef.current;
+      if (!current) throw new Error('画布服务尚未就绪');
+      const result = await api.runNativeLLM(current.id, nodeId);
+      revisionRef.current = result.canvas.revision;
+      latestDraftRef.current = result.canvas;
+      dispatch({ type: 'load', canvas: result.canvas });
+      updateBootstrapCanvas(result.canvas);
+      setSaveLabel('已保存');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '原生 LLM 运行失败';
+      setRunError(message);
+      throw error;
+    } finally {
+      setNativeLLMRunning(null);
     }
   }
 
@@ -941,7 +978,17 @@ export function App() {
                   if (!api) throw new Error('画布服务尚未就绪');
                   return api.importWorkflowPackage(projectId, file);
                 }}
-                onRunGeneration={(nodeId) => void startRun(nodeId)}
+                llmProvider={bootstrap?.llm_provider ?? EMPTY_LLM_PROVIDER}
+                onRunSmartLLM={() => runNativeLLM()}
+                onRunGeneration={(nodeId) => {
+                  const node = latestDraftRef.current?.nodes.find(
+                    (item) => item.id === nodeId);
+                  if (node?.type === 'llm') {
+                    void runNativeLLM(nodeId).catch(() => undefined);
+                  } else {
+                    void startRun(nodeId);
+                  }
+                }}
                 runStatusByNode={runStatusByNode}
                 focusNodeId={focusNodeId}
               />;
@@ -959,6 +1006,18 @@ export function App() {
 
           <aside className="inspector-rail" aria-label="节点检查器">
             <span className="inspector-kicker">检查器</span>
+            <NativeLLMPanel
+              provider={bootstrap?.llm_provider ?? EMPTY_LLM_PROVIDER}
+              onSave={async (config) => {
+                const api = apiRef.current;
+                if (!api) throw new Error('画布服务尚未就绪');
+                const provider = await api.configureNativeLLM(config);
+                setBootstrap((value) => value ? {
+                  ...value, llm_provider: provider,
+                } : value);
+                return provider;
+              }}
+            />
             {canvasState.present && (
               <CodexHandoff
                 canvas={canvasState.present}
@@ -981,6 +1040,7 @@ export function App() {
                 comfyBaseUrls={bootstrap?.comfyui_config?.base_urls ?? [
                   'http://127.0.0.1:8188',
                 ]}
+                llmProvider={bootstrap?.llm_provider ?? EMPTY_LLM_PROVIDER}
                 onImportComfyWorkflow={async (file) => {
                   const api = apiRef.current;
                   if (!api) throw new Error('画布服务尚未就绪');

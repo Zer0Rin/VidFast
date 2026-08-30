@@ -85,7 +85,9 @@ function cleanCopiedNode(node: CanvasNode): CanvasNode {
     copied.data = clean;
   } else if (copied.type === 'llm' || copied.type === 'image_generation' ||
              copied.type === 'comfyui') {
-    const { run_id: _run, status: _status, ...clean } = copied.data;
+    const {
+      run_id: _run, status: _status, output_text: _output, ...clean
+    } = copied.data;
     copied.data = clean;
   }
   return copied;
@@ -230,6 +232,11 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
       };
       if (copied.type === 'video_generation') {
         const { run_id: _run, task_id: _task, status: _status, ...clean } = copied.data;
+        copied.data = clean;
+      } else if (copied.type === 'llm') {
+        const {
+          run_id: _run, status: _status, output_text: _output, ...clean
+        } = copied.data;
         copied.data = clean;
       }
       return checkpoint(state, {

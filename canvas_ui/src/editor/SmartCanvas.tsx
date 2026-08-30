@@ -3,7 +3,7 @@ import { CanvasWorkspace, type CanvasWorkspaceProps } from './CanvasWorkspace';
 import { EMPTY_COMPOSER, SmartComposer } from './SmartComposer';
 
 export function SmartCanvas({
-  assets, ...workspace
+  assets, llmProvider, onRunSmartLLM, ...workspace
 }: CanvasWorkspaceProps & { assets: AssetRecord[] }) {
   const composer = workspace.canvas.composer ?? EMPTY_COMPOSER;
   return (
@@ -12,11 +12,13 @@ export function SmartCanvas({
         value={composer}
         assets={assets.filter((asset) =>
           asset.project_id === workspace.canvas.project_id && asset.deleted_at === null)}
+        llmProvider={llmProvider}
+        onRunNativeLLM={onRunSmartLLM}
         onChange={(next) => workspace.onChange({
           ...workspace.canvas, composer: next,
         }, { recordHistory: true })}
       />
-      <CanvasWorkspace {...workspace} />
+      <CanvasWorkspace {...workspace} llmProvider={llmProvider} />
     </div>
   );
 }

@@ -33,4 +33,43 @@ describe('SmartComposer', () => {
       ...composer, selected_asset_ids: ['a1'],
     });
   });
+
+  it('selects VidFast LLM parameters and runs the smart composer directly', async () => {
+    const onChange = vi.fn();
+    const onRunNativeLLM = vi.fn().mockResolvedValue(undefined);
+    const provider = {
+      name: '团队 LLM', base_url: 'https://llm.example/v1',
+      models: ['model-a', 'model-b'], default_model: 'model-a', configured: true,
+    };
+    const { rerender } = render(<SmartComposer
+      value={composer}
+      assets={[]}
+      llmProvider={provider}
+      onChange={onChange}
+      onRunNativeLLM={onRunNativeLLM}
+    />);
+
+    fireEvent.change(screen.getByRole('combobox', { name: '处理方式' }), {
+      target: { value: 'vidfast_llm' },
+    });
+    expect(onChange).toHaveBeenCalledWith({
+      ...composer, mode: 'vidfast_llm',
+      parameters: { model: 'model-a', temperature: 0.7 },
+    });
+
+    rerender(<SmartComposer
+      value={{
+        ...composer, mode: 'vidfast_llm', prompt: '整理三种方案',
+        parameters: { model: 'model-a', temperature: 0.7 },
+      }}
+      assets={[]}
+      llmProvider={provider}
+      onChange={onChange}
+      onRunNativeLLM={onRunNativeLLM}
+    />);
+    expect(screen.getByRole('combobox', { name: 'LLM 模型' })).toHaveValue('model-a');
+    expect(screen.getByRole('spinbutton', { name: '温度' })).toHaveValue(0.7);
+    fireEvent.click(screen.getByRole('button', { name: '使用 VidFast LLM' }));
+    expect(onRunNativeLLM).toHaveBeenCalledOnce();
+  });
 });

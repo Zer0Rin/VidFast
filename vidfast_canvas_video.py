@@ -11,6 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from vidfast_canvas_layout import result_position
 from vidfast_canvas_store import CanvasStoreError, ID_RE
 from vidfast_registry import DEFAULT_REGISTRY
 from vidfast_settings import LocalSettingsStore
@@ -212,10 +213,7 @@ class CanvasVideoExecutor:
                 return True
             result = {
                 "id": result_id, "type": "result",
-                "position": {
-                    "x": source["position"]["x"] + 320,
-                    "y": source["position"]["y"],
-                },
+                "position": result_position(canvas["nodes"], source["position"]),
                 "data": {
                     "run_id": provenance["run_id"], "task_id": state.get("task_id"),
                     "source": "video", "output_kind": "video",

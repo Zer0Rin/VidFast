@@ -120,6 +120,14 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
   await expect(page.locator('.react-flow__node-prompt')).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 720 });
 
+  await page.locator('.native-llm-panel summary').click();
+  await page.getByRole('textbox', { name: '平台名称' }).fill('E2E LLM');
+  await page.getByRole('textbox', { name: 'Base URL' }).fill('http://127.0.0.1:18766/v1');
+  await page.getByRole('textbox', { name: '聊天模型' }).fill('fake-llm');
+  await page.getByLabel('API Key').fill('fake-secret');
+  await page.getByRole('button', { name: '保存 LLM 配置' }).click();
+  await expect(page.locator('.native-llm-panel').getByRole('status')).toHaveText('配置已保存');
+
   const fixture = readFileSync(new URL('./fixtures/reference.png.b64', import.meta.url), 'utf8').trim();
   await page.getByLabel('导入素材').setInputFiles({
     name: 'reference.png',
@@ -230,6 +238,36 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
     'vidfast/reference.png');
   expect(comfyState.prompt_payload.prompt['4']?.inputs.steps).toBe(20);
 
+  await page.getByLabel('新增节点').selectOption('llm');
+  const nativeLlmNode = page.locator('.react-flow__node-llm');
+  await nativeLlmNode.click();
+  await page.getByRole('textbox', { name: '节点提示' }).fill('输出三个简洁镜头标题');
+  await connect(
+    page,
+    page.locator('.react-flow__node-prompt .react-flow__handle[data-handleid="output"]'),
+    nativeLlmNode.locator('.react-flow__handle[data-handleid="prompt"]'),
+  );
+  await nativeLlmNode.getByRole('button', { name: '运行 LLM' }).click();
+  await expect(page.locator('.react-flow__node-result')).toHaveCount(4, { timeout: 10_000 });
+  await expect(page.locator('.react-flow__node-result').last()).toContainText(
+    '原生 LLM 回复：蓝色纸片缓慢旋转，镜头固定');
+  const llmState = await (
+    await page.request.get('http://127.0.0.1:18766/state')).json() as {
+      llm_payloads: Array<{ model: string; messages: Array<{ content: string }> }>;
+    };
+  expect(llmState.llm_payloads).toHaveLength(1);
+  expect(llmState.llm_payloads[0]?.model).toBe('fake-llm');
+  expect(JSON.stringify(llmState.llm_payloads)).not.toContain('fake-secret');
+  const llmNodeId = await nativeLlmNode.getAttribute('data-id');
+  const llmResultId = await page.locator('.react-flow__node-result').last()
+    .getAttribute('data-id');
+  if (!llmNodeId || !llmResultId) throw new Error('LLM result has no graph node id');
+  await expect(page.getByRole('group', {
+    name: `Edge from ${llmNodeId} to ${llmResultId}`,
+  })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.react-flow__node-result')).toHaveCount(4);
+
   await page.getByRole('button', { name: /任务/ }).click();
   await expect(page.getByText('画布任务')).toHaveCount(3);
   await expect(page.locator('.task-drawer').getByText('ComfyUI · E2E Comfy')).toBeVisible();
@@ -252,6 +290,17 @@ test('canvas survives reload and reconciles distinct paid runs through the fake 
   await page.getByLabel('画布标题').fill('智能验收画布');
   await page.getByRole('button', { name: '新建智能画布' }).click();
   await expect(page.getByRole('heading', { name: '这次想完成什么？' })).toBeVisible();
+  await page.locator('.smart-composer').getByLabel('处理方式').selectOption('vidfast_llm');
+  await page.getByRole('textbox', { name: '创作要求' }).fill('分析参考图的构图');
+  await page.locator('.smart-composer').getByRole('checkbox', { name: /角色参考.png/ }).check();
+  await page.getByRole('button', { name: '使用 VidFast LLM' }).click();
+  await expect(page.locator('.react-flow__node-result')).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.locator('.react-flow__node-result')).toContainText(
+    '原生 LLM 回复：分析参考图的构图（图片 1 张）');
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: '创作要求' })).toHaveValue('分析参考图的构图');
+  await expect(page.locator('.react-flow__node-result')).toHaveCount(1);
+  await page.locator('.smart-composer').getByLabel('处理方式').selectOption('codex_image');
   await page.getByRole('button', { name: '交给 Codex', exact: true }).click();
   await expect(page.getByRole('complementary', { name: '节点检查器' }).getByText(
     '待 Codex 处理', { exact: true })).toBeVisible();

@@ -25,6 +25,7 @@ import type {
   CanvasEdge,
   CanvasNode,
   CanvasRecord,
+  NativeLLMProvider,
   NodeType,
   Point,
 } from '../types';
@@ -46,6 +47,7 @@ import type { ConnectionLike } from './connectionRules';
 import { CreateMenu, PaneCreateMenu } from './CreateMenu';
 import { WorkflowTransfer } from './WorkflowTransferPanel';
 import { exportWorkflow, type WorkflowFile } from './workflowTransfer';
+import { findVisibleNodePosition, nodeSize } from './nodePlacement';
 
 const nodeTypes = {
   asset: AssetNode,
@@ -58,6 +60,11 @@ const nodeTypes = {
   loop: LoopNode,
   result: ResultNode,
 } as unknown as NodeTypes;
+
+const SAFE_FIT_VIEW = {
+  padding: { top: '140px', right: '36px', bottom: '180px', left: '36px' },
+  duration: 220,
+} as const;
 
 export interface CanvasWorkspaceProps {
   canvas: CanvasRecord;
@@ -82,6 +89,8 @@ export interface CanvasWorkspaceProps {
   onImportWorkflowPackage: (
     projectId: string, file: File) => Promise<CanvasDocument>;
   onRunGeneration: (nodeId: string) => void;
+  llmProvider?: NativeLLMProvider | undefined;
+  onRunSmartLLM?: (() => Promise<void>) | undefined;
   runStatusByNode: Record<string, string>;
   focusNodeId: string | null;
 }
@@ -228,26 +237,36 @@ function Editor({
     });
   }
 
-  function nextNodePosition(side: 'left' | 'right'): Point {
+  function nextNodePlacement(type: NodeType): { position: Point; needsFit: boolean } {
     const bounds = workspaceRef.current?.getBoundingClientRect();
-    if (!bounds) return visibleCenter();
-    const topLeft = screenToFlowPosition({ x: bounds.left + 20, y: bounds.top + 100 });
+    if (!bounds) return { position: visibleCenter(), needsFit: false };
+    const toolbar = workspaceRef.current?.querySelector('.flow-toolbar')
+      ?.getBoundingClientRect();
+    const usableTop = Math.max(bounds.top + 72, (toolbar?.bottom ?? bounds.top) + 16);
+    const topLeft = screenToFlowPosition({ x: bounds.left + 20, y: usableTop });
     const bottomRight = screenToFlowPosition({
       x: bounds.right - 20,
-      y: bounds.bottom - 20,
+      y: bounds.bottom - 92,
     });
-    const width = 320;
-    const height = 190;
-    const x = side === 'left' ? topLeft.x : bottomRight.x - width;
-    const candidates: Point[] = [];
-    for (let y = topLeft.y; y <= bottomRight.y - height; y += height + 24) {
-      candidates.push({ x, y });
+    const side = type === 'prompt' || type === 'group' ? 'left' : 'right';
+    const size = nodeSize(type);
+    const position = findVisibleNodePosition(
+      nodes, topLeft, bottomRight, side, size);
+    return {
+      position,
+      needsFit: position.x < topLeft.x || position.y < topLeft.y ||
+        position.x + size.width > bottomRight.x ||
+        position.y + size.height > bottomRight.y,
+    };
+  }
+
+  function createToolbarNode(type: NodeType) {
+    const placement = nextNodePlacement(type);
+    onAddNode(type, placement.position);
+    if (placement.needsFit) {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(
+        () => void fitView(SAFE_FIT_VIEW)));
     }
-    const overlaps = (candidate: Point, node: CanvasNode) =>
-      candidate.x < node.position.x + width && candidate.x + width > node.position.x &&
-      candidate.y < node.position.y + height && candidate.y + height > node.position.y;
-    return candidates.find((candidate) => !nodes.some((node) => overlaps(candidate, node)))
-      ?? { x, y: topLeft.y + (nodes.length % 3) * 32 };
   }
 
   function openPaneCreateMenu(event: {
@@ -312,9 +331,8 @@ function Editor({
       <div className="flow-toolbar">
         <span>{canvas.title}</span>
         <div>
-          <CreateMenu onCreate={(type) => onAddNode(
-            type, nextNodePosition(type === 'prompt' || type === 'group' ? 'left' : 'right'))} />
-          <button type="button" onClick={() => void fitView({ padding: 0.18, duration: 220 })}>适配视图</button>
+          <CreateMenu onCreate={createToolbarNode} />
+          <button type="button" onClick={() => void fitView(SAFE_FIT_VIEW)}>适配视图</button>
           <button type="button" disabled={!selectedIds.length}
             onClick={() => onDuplicateSelection(selectedIds, false)}>复制选择</button>
           <button type="button" disabled={!selectedIds.length}
@@ -331,7 +349,7 @@ function Editor({
             }}>删除选择</button>
           <button type="button" onClick={() => {
             onAutoLayout();
-            window.requestAnimationFrame(() => void fitView({ padding: 0.18, duration: 220 }));
+            window.requestAnimationFrame(() => void fitView(SAFE_FIT_VIEW));
           }}>自动布局</button>
           <button type="button" onClick={onUndo} disabled={!canUndo}>撤销</button>
           <button type="button" onClick={onRedo} disabled={!canRedo}>重做</button>

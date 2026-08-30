@@ -16,6 +16,7 @@ import urllib.request
 from pathlib import Path
 
 from vidfast_canvas_assets import CanvasAssetError
+from vidfast_canvas_layout import result_position
 from vidfast_canvas_service import ConfirmationStore
 from vidfast_canvas_store import CanvasStoreError, ID_RE
 from vidfast_safety import sanitize_text
@@ -646,10 +647,7 @@ class ComfyUIService:
                 asset = self.asset_store.get(asset_id)
                 nodes.append({
                     "id": result_id, "type": "result",
-                    "position": {
-                        "x": source["position"]["x"] + 320,
-                        "y": source["position"]["y"] + (index - 1) * 180,
-                    },
+                    "position": result_position(nodes, source["position"]),
                     "data": {
                         "run_id": snapshot["run_id"], "source": "comfyui",
                         "output_kind": asset["kind"], "asset_ids": [asset_id],

@@ -936,6 +936,8 @@ class CanvasHTTPTests(unittest.TestCase):
             ("POST", "/api/canvas/workflows/export"),
             ("POST", "/api/canvas/workflows/import"),
             ("PUT", "/api/canvas/comfyui/config"),
+            ("PUT", "/api/canvas/llm/config"),
+            ("POST", "/api/canvas/llm/run"),
             ("POST", "/api/canvas/runs/prepare"),
             ("POST", "/api/canvas/runs/submit"),
             ("POST", "/api/canvas/canvases/c1/results"),
@@ -952,6 +954,54 @@ class CanvasHTTPTests(unittest.TestCase):
             headers={"Host": "evil.example"})
         self.assertEqual(status, 403)
         self.assertEqual(payload["error"]["code"], "invalid_host")
+
+    def test_native_llm_config_and_run_routes_are_private_and_return_saved_canvas(self):
+        calls = []
+
+        class FakeNativeLLM:
+            def public_config(self):
+                return {
+                    "name": "本地测试 LLM", "base_url": "http://llm.test/v1",
+                    "models": ["demo-chat"], "default_model": "demo-chat",
+                    "configured": True,
+                }
+
+            def configure(self, payload):
+                calls.append(("configure", payload))
+                return self.public_config()
+
+            def run(self, canvas_id, node_id=None):
+                calls.append(("run", canvas_id, node_id))
+                return {
+                    "run_id": "run-1", "result_node_id": "result-1",
+                    "text": "原生回复", "model": "demo-chat", "usage": None,
+                    "canvas": {"id": canvas_id, "revision": 3, "nodes": []},
+                }
+
+        self.app.native_llm_service = FakeNativeLLM()
+        status, _, bootstrap = self.json_request("GET", "/api/canvas/bootstrap")
+        self.assertEqual(status, 200)
+        self.assertEqual(bootstrap["llm_provider"]["default_model"], "demo-chat")
+        self.assertNotIn("api_key", json.dumps(bootstrap).lower())
+
+        config = {
+            "name": "本地测试 LLM", "base_url": "http://llm.test/v1",
+            "models": ["demo-chat"], "default_model": "demo-chat",
+            "api_key": "secret",
+        }
+        status, _, public = self.json_request(
+            "PUT", "/api/canvas/llm/config", config)
+        self.assertEqual((status, public["configured"]), (200, True))
+        self.assertNotIn("secret", json.dumps(public))
+
+        status, _, result = self.json_request(
+            "POST", "/api/canvas/llm/run",
+            {"canvas_id": "canvas-1", "node_id": "llm-1"})
+        self.assertEqual((status, result["text"]), (200, "原生回复"))
+        self.assertEqual(result["canvas"]["revision"], 3)
+        self.assertEqual(calls, [
+            ("configure", config), ("run", "canvas-1", "llm-1"),
+        ])
 
     def test_project_canvas_and_asset_lifecycle_with_conflict(self):
         status, _, project = self.json_request(

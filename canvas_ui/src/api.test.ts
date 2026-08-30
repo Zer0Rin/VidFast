@@ -173,4 +173,31 @@ describe('CanvasApi', () => {
     });
     expect(String(init.body).toLowerCase()).not.toMatch(/api_key|token|codex_url/);
   });
+
+  it('configures and runs the native LLM through session-bound canvas routes', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ configured: true }))
+      .mockResolvedValueOnce(jsonResponse({
+        run_id: 'run-1', result_node_id: 'result-1', text: '回复',
+        model: 'demo-chat', usage: null, canvas: { id: 'c1', revision: 2 },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new CanvasApi('session-1');
+    const config = {
+      name: '团队 LLM', base_url: 'https://llm.example/v1',
+      models: ['demo-chat'], default_model: 'demo-chat', api_key: 'secret',
+    };
+
+    await api.configureNativeLLM(config);
+    const result = await api.runNativeLLM('c1', 'llm-1');
+
+    expect(result.text).toBe('回复');
+    expect(fetchMock.mock.calls.map((call) => [
+      call[0], (call[1] as RequestInit).method,
+      JSON.parse(String((call[1] as RequestInit).body)),
+    ])).toEqual([
+      ['/api/canvas/llm/config', 'PUT', config],
+      ['/api/canvas/llm/run', 'POST', { canvas_id: 'c1', node_id: 'llm-1' }],
+    ]);
+  });
 });
