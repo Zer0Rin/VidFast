@@ -5,6 +5,7 @@
 import copy
 import json
 import os
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -20,6 +21,8 @@ PUBLIC_FIELDS = (
     "updated_at", "duration", "resolution", "aspect_ratio", "assets",
     "save_name", "generate_audio", "enhance_prompt", "watermark", "base_url",
     "media_reports", "cleanup_warning",
+    "source", "canvas_id", "node_id", "run_id",
+    "provider", "workflow_id", "result_asset_ids", "attached",
 )
 ASSET_FIELDS = ("label", "kind", "name")
 MEDIA_INFO_FIELDS = ("format", "bytes", "width", "height", "has_alpha")
@@ -40,6 +43,8 @@ _TEXT_LIMITS = {
 }
 _INTEGER_FIELDS = {"created_at", "updated_at", "duration"}
 _BOOLEAN_FIELDS = {"generate_audio", "enhance_prompt", "watermark"}
+_PROVENANCE_ID_FIELDS = {"canvas_id", "node_id", "run_id"}
+_PROVENANCE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 class PersistentTaskStore:
@@ -53,6 +58,21 @@ class PersistentTaskStore:
         self._items = OrderedDict()
         self._lock = threading.RLock()
         self._load()
+        self._signature = self._file_signature()
+
+    def _file_signature(self):
+        try:
+            value = self.path.stat()
+            return value.st_mtime_ns, value.st_size
+        except OSError:
+            return None
+
+    def _refresh_locked(self):
+        signature = self._file_signature()
+        if signature != self._signature:
+            self._items.clear()
+            self._load()
+            self._signature = self._file_signature()
 
     @staticmethod
     def _safe_assets(value):
@@ -164,6 +184,29 @@ class PersistentTaskStore:
             elif key in _BOOLEAN_FIELDS:
                 value = source[key]
                 result[key] = value if type(value) is bool else None
+            elif key == "attached":
+                value = source[key]
+                result[key] = value if type(value) is bool else None
+            elif key in {"provider", "workflow_id"}:
+                value = source[key]
+                result[key] = (
+                    value if isinstance(value, str) and
+                    _PROVENANCE_ID_RE.fullmatch(value) is not None else None)
+            elif key == "result_asset_ids":
+                value = source[key]
+                result[key] = [
+                    item for item in value[:64]
+                    if isinstance(item, str) and
+                    _PROVENANCE_ID_RE.fullmatch(item) is not None
+                ] if isinstance(value, list) else []
+            elif key == "source":
+                value = source[key]
+                result[key] = value if value in {"quick", "canvas"} else None
+            elif key in _PROVENANCE_ID_FIELDS:
+                value = source[key]
+                result[key] = (
+                    value if isinstance(value, str) and
+                    _PROVENANCE_ID_RE.fullmatch(value) is not None else None)
             else:
                 # PUBLIC_FIELDS is deliberately closed.  This branch protects
                 # future additions from silently becoming arbitrary deep-copy
@@ -247,6 +290,7 @@ class PersistentTaskStore:
                 os.fsync(output.fileno())
             os.replace(temporary, self.path)
             self._restrict_permissions(self.path)
+            self._signature = self._file_signature()
         finally:
             try:
                 temporary.unlink()
@@ -255,6 +299,7 @@ class PersistentTaskStore:
 
     def put(self, job_id, record):
         with self._lock:
+            self._refresh_locked()
             now = int(self.clock())
             value = dict(record or {})
             value.setdefault("created_at", now)
@@ -268,11 +313,13 @@ class PersistentTaskStore:
 
     def get(self, job_id):
         with self._lock:
+            self._refresh_locked()
             value = self._items.get(str(job_id))
             return copy.deepcopy(value) if value is not None else None
 
     def update(self, job_id, **changes):
         with self._lock:
+            self._refresh_locked()
             key = str(job_id)
             current = self._items.get(key)
             if current is None:
@@ -288,6 +335,7 @@ class PersistentTaskStore:
 
     def remove(self, job_id):
         with self._lock:
+            self._refresh_locked()
             if self._items.pop(str(job_id), None) is None:
                 return False
             self._persist_locked()
@@ -295,10 +343,12 @@ class PersistentTaskStore:
 
     def list(self):
         with self._lock:
+            self._refresh_locked()
             return self._newest_locked()
 
     def mark_interrupted(self):
         with self._lock:
+            self._refresh_locked()
             changed = []
             now = int(self.clock())
             for job_id, record in self._items.items():

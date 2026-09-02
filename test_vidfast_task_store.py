@@ -36,6 +36,15 @@ class PersistentTaskStoreTests(unittest.TestCase):
         self.assertEqual(reloaded.get("j1")["task_id"], "T1")
         self.assertEqual(reloaded.get("j1")["prompt"], "一个测试任务")
 
+    def test_long_lived_store_observes_external_job_updates(self):
+        other = PersistentTaskStore(self.path, clock=lambda: 1001)
+        other.put("mcp-job", {
+            "status": "running", "provider": "comfyui", "task_id": "prompt-1",
+        })
+        self.assertEqual(self.store.get("mcp-job")["task_id"], "prompt-1")
+        other.update("mcp-job", status="succeeded")
+        self.assertEqual(self.store.list()[0]["status"], "succeeded")
+
     def test_history_file_is_only_readable_by_current_user(self):
         self.store.put("j1", {"status": "running", "prompt": "private"})
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
@@ -63,6 +72,50 @@ class PersistentTaskStoreTests(unittest.TestCase):
         asset = json.loads(text)["jobs"][0]["assets"][0]
         self.assertEqual(asset, {
             "label": "图片 1", "kind": "image", "name": "face.png"})
+
+    def test_canvas_provenance_is_closed_and_sanitized(self):
+        record = self.store.put("j1", {
+            "status": "running", "source": "canvas", "canvas_id": "c1",
+            "node_id": "n1", "run_id": "r1",
+            "confirmation_token": "confirmation-secret",
+            "snapshot_hash": "hash-secret",
+            "asset_paths": {"a": "/Users/alice/private.png"},
+        })
+        self.assertEqual({key: record[key] for key in (
+            "source", "canvas_id", "node_id", "run_id")}, {
+                "source": "canvas", "canvas_id": "c1",
+                "node_id": "n1", "run_id": "r1",
+            })
+        persisted = self.path.read_text(encoding="utf-8")
+        for marker in (
+                "confirmation_token", "confirmation-secret", "snapshot_hash",
+                "hash-secret", "asset_paths", "/Users/alice"):
+            self.assertNotIn(marker, persisted)
+
+    def test_invalid_provenance_values_serialize_to_none(self):
+        invalid = self.store.put("j1", {
+            "source": "admin", "canvas_id": "../../canvas",
+            "node_id": "node.with.dot", "run_id": "r" * 129,
+        })
+        self.assertEqual({key: invalid[key] for key in (
+            "source", "canvas_id", "node_id", "run_id")}, {
+                "source": None, "canvas_id": None,
+                "node_id": None, "run_id": None,
+            })
+        quick = self.store.put("j2", {"source": "quick"})
+        self.assertEqual(quick["source"], "quick")
+
+    def test_comfyui_job_fields_are_closed_and_persisted(self):
+        record = self.store.put("j1", {
+            "status": "succeeded", "provider": "comfyui",
+            "workflow_id": "upscale_portrait",
+            "result_asset_ids": ["asset1", "../bad", "asset2"],
+            "attached": True,
+        })
+        self.assertEqual(record["provider"], "comfyui")
+        self.assertEqual(record["workflow_id"], "upscale_portrait")
+        self.assertEqual(record["result_asset_ids"], ["asset1", "asset2"])
+        self.assertIs(record["attached"], True)
 
     def test_public_record_and_disk_defensively_sanitize_allowed_fields(self):
         signed = "https://vod.example/result.mp4?token=signed-secret#player"

@@ -5,6 +5,9 @@ __pycache__/
 .venv/
 venv/
 .worktrees/
+canvas_ui/node_modules/
+canvas_ui/test-results/
+canvas_ui/playwright-report/
 
 # Local settings, task history, generated media and temporary files
 output/

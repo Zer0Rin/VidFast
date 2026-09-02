@@ -91,6 +91,61 @@ python3 vidfast_webui.py --no-browser
 
 即使手动设置 `--host`，程序也会拒绝 `0.0.0.0` 或局域网地址，避免意外暴露 Key 配置和付费任务入口。
 
+### 原生画布工作区
+
+快速生成仍是启动后的默认页面；页头中的“画布”是与它并列的节点式工作区。终端启动方式不变，最终用户只需运行：
+
+```bash
+python3 vidfast_webui.py
+```
+
+画布支持项目与多画布管理、图片/视频/音频素材、提示词、LLM、生图、视频、本地 ComfyUI、分组、循环和结果节点。连线只描述输入关系，绝不会自动运行；每一次视频生成都会先由服务端重新校验当前画布并生成参数、素材与费用摘要，只有点击“确认并生成”后才创建付费任务。LLM 与生图节点创建 Codex 本地待办，不经过 VidFast 反向代理。
+
+导入素材会复制到 `output/vidfast_webui/canvas/` 下的受管目录。画布文档只保存受管素材 ID，不保存原始绝对路径、文件字节、临时对象 URL 或确认令牌。任务仍统一显示在全局任务栏中，并沿用快速生成的持久化、恢复查询和本地视频下载机制。
+
+工具栏可以导出轻量的 `.vidfast.json`，也可以导出包含受管素材的 `.vidfast.zip`。ZIP 导入会校验清单、路径和文件摘要，把素材重新注册为当前项目的新 ID 后再追加节点，不会引用原项目的素材 ID。
+
+仓库中的 `画布/` 不是运行依赖；新画布参考了其中有效的本地 ComfyUI 协议与交互经验，但由 `canvas_ui/` 和独立 Python 服务重新实现，并随 WebUI 从 `webui/canvas/` 提供。
+
+#### 让 Codex 通过本地 MCP 处理画布
+
+VidFast 提供独立的 stdio MCP 服务。它只读写本机的项目、画布、待办和受管交付目录，不会启动 Codex、读取 Codex 内部数据，也不会把 LLM 或生图请求反向代理到 Codex。
+
+在 Codex 的 MCP 配置中添加以下本地命令，并把路径替换为当前 VidFast 的绝对路径：
+
+```toml
+[mcp_servers.vidfast]
+command = "python3"
+args = [
+  "/绝对路径/VidFast/vidfast_mcp_server.py",
+  "--output-dir",
+  "/绝对路径/VidFast/output/vidfast_webui"
+]
+```
+
+网页点击“交给 Codex”后只会创建本地待办。回到绑定的 Codex 任务输入“处理待办”，Codex 可通过 `list_pending_requests` 读取冻结内容，通过返回的 `delivery_relative_path` 写入 `manifest.json`、`result.md` 和媒体文件，最后创建 `READY` 并调用 `publish_delivery`。只有发布验收通过后，结果才会进入素材库并显示在画布中。
+
+MCP 中的 `prepare_video_run` / `submit_video_run` 和 `prepare_comfyui_run` / `submit_comfyui_run` 是本地原生执行工具：前者仍要求使用预检返回的单次确认令牌，后者只连接已配置的本机 ComfyUI。它们直接使用 VidFast 的持久任务和受管素材服务，不调用或反向代理 Codex。
+
+#### 本地 ComfyUI
+
+在画布中创建 ComfyUI 节点后，可直接导入 ComfyUI 的“API 格式”工作流 JSON。VidFast 会识别可编辑的文本、整数、小数、布尔参数以及图片、视频、音频输入；选择工作流后，这些参数会显示在节点检查器中。检查器底部可以配置 1–8 个本机 HTTP 地址，默认是 `http://127.0.0.1:8188`，不接受远程地址。
+
+运行时会先显示工作流、参数和受管素材摘要。确认后 VidFast 依次调用本机 ComfyUI 的 `/upload/image`、`/prompt`、`/history/{prompt_id}` 和 `/view`，把每个媒体输出导入项目素材库并追加独立结果节点。`prompt_id` 会先落盘再开始轮询；VidFast 重启后会继续查询同一任务，不会重复提交工作流。RunningHub 不在本轮实现范围内。
+
+画布前端开发需要 Node.js 22.12 或更高版本：
+
+```bash
+cd canvas_ui
+npm ci
+npm test
+npm run build
+npx playwright install chromium
+npm run e2e
+```
+
+单元测试离线运行。浏览器验收测试会启动隔离输出目录和假供应商，只验证确认、任务状态、结果补建与重载恢复，不会连接真实平台或创建付费任务。
+
 ## 命令行向导（备用）
 
 也可以先在终端保存 Key：
